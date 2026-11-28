@@ -16,8 +16,11 @@ export type ComposeClaim = {
   draft?: DraftLite;
   // newest claim_documents.uploaded_at — drives activity ordering + the "new document" badge
   last_upload_at?: string | null;
-  // newest inbound insurer email filed on the claim — activity, and the "new email" badge
+  // newest inbound insurer email filed on the claim — orders the list by activity
   last_email_at?: string | null;
+  // an inbound email on the claim the clerk hasn't handled yet (not an auto-reply):
+  // the "new email" badge and "needs you", until she deals with it
+  pending_email?: boolean;
   // Post-send handling lifecycle (computed by the caller via effectiveHandling).
   handling_effective?: string | null;
   handling_insurer_label?: string | null;
@@ -37,8 +40,8 @@ export type ClaimCard = {
   // Latest of link created / client submitted / last upload. The flat list sorts on
   // this, so a claim that just came in (or just got a document) rises to the top.
   activity_at: string;
-  // Something arrived in the last FRESH_MS: a submission, a document after submit,
-  // or an email from the insurer.
+  // Something arrived in the last FRESH_MS (a submission, a document after submit),
+  // or an email still waits for the clerk — that one stays until it is handled.
   fresh: "submitted" | "upload" | "email" | null;
   // Derived from queue/task/classification state only — deliberately not from the
   // brief. The intake-first list must order and colour itself identically whether
@@ -104,13 +107,6 @@ export function composeDashboard(input: {
       ? Math.max(0, Math.floor((now.getTime() - new Date(c.submitted_at).getTime()) / DAY_MS))
       : daysOpen;
     const isRecent = (iso: string | null | undefined) => !!iso && now.getTime() - new Date(iso).getTime() < FRESH_MS;
-    const fresh: ClaimCard["fresh"] = isRecent(c.submitted_at)
-      ? "submitted"
-      : c.submitted_at && c.last_upload_at && c.last_upload_at > c.submitted_at && isRecent(c.last_upload_at)
-        ? "upload"
-        : isRecent(c.last_email_at)
-          ? "email"
-          : null;
     const nearestOpen = openBy.get(c.id)?.[0] ?? null;
 
     const stage = claimStage({
@@ -118,6 +114,15 @@ export function composeDashboard(input: {
     });
     // Closed rows skip the action-line machinery: nothing here is the operator's to do.
     const closed = c.status === "closed" || c.status === "abandoned" || stage === "closed";
+    // Only a sent, open claim has a status an email can change (isPendingEmail's rule).
+    const pendingEmail = !closed && !!c.pending_email && !!c.handling_effective;
+    const fresh: ClaimCard["fresh"] = isRecent(c.submitted_at)
+      ? "submitted"
+      : c.submitted_at && c.last_upload_at && c.last_upload_at > c.submitted_at && isRecent(c.last_upload_at)
+        ? "upload"
+        : pendingEmail
+          ? "email"
+          : null;
 
     let action_line: string;
     let also: DoItem | null = null;
@@ -155,7 +160,8 @@ export function composeDashboard(input: {
       fresh,
       needs_action: !closed && (
         !!send || dos.length > 0 || unclassified ||
-        c.handling_effective === "docs_requested" || c.handling_effective === "rejected"
+        c.handling_effective === "docs_requested" || c.handling_effective === "rejected" ||
+        pendingEmail
       ),
       track_label: TRACK_LABEL[c.claim_type] ?? c.claim_type,
       action_line,

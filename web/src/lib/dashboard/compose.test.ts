@@ -183,23 +183,32 @@ describe("composeDashboard — activity (0930-08)", () => {
     expect(d.map((c) => c.claim_id)).toEqual(["late-upload", "old-link-just-submitted", "new-empty-link"]);
   });
 
-  it("flags a fresh insurer email, after a submission or an upload", () => {
+  it("flags an email still waiting for the clerk, however old, below a submission or an upload", () => {
+    const sent = { handling_effective: "sent" };
     const d = compose(
       [
-        cl({ id: "mail", submitted_at: daysFromNow(-5), last_email_at: daysFromNow(-1 / 24) }),
-        cl({ id: "old-mail", submitted_at: daysFromNow(-5), last_email_at: daysFromNow(-3) }),
-        cl({ id: "just-submitted", submitted_at: daysFromNow(-0.2), last_email_at: daysFromNow(-0.1) }),
-        cl({ id: "upload-too", submitted_at: daysFromNow(-5), last_upload_at: daysFromNow(-0.1), last_email_at: daysFromNow(-0.05) }),
+        cl({ id: "waiting", ...sent, submitted_at: daysFromNow(-5), last_email_at: daysFromNow(-3), pending_email: true }),
+        cl({ id: "handled", ...sent, submitted_at: daysFromNow(-5), last_email_at: daysFromNow(-1 / 24), pending_email: false }),
+        cl({ id: "just-submitted", ...sent, submitted_at: daysFromNow(-0.2), last_email_at: daysFromNow(-0.1), pending_email: true }),
+        cl({ id: "upload-too", ...sent, submitted_at: daysFromNow(-5), last_upload_at: daysFromNow(-0.1), last_email_at: daysFromNow(-0.05), pending_email: true }),
+        cl({ id: "closed", ...sent, status: "closed", submitted_at: daysFromNow(-5), last_email_at: daysFromNow(-1), pending_email: true }),
       ],
       q(),
       null,
     );
     const by = Object.fromEntries(d.map((c) => [c.claim_id, c]));
-    expect(by.mail.fresh).toBe("email");
-    expect(by.mail.activity_at).toBe(daysFromNow(-1 / 24));
-    expect(by["old-mail"].fresh).toBeNull();
+    expect(by.waiting).toMatchObject({ fresh: "email", needs_action: true });
+    // Handled: no badge even within a day, and no longer "needs you".
+    expect(by.handled).toMatchObject({ fresh: null, needs_action: false });
+    expect(by.handled.activity_at).toBe(daysFromNow(-1 / 24));
     expect(by["just-submitted"].fresh).toBe("submitted");
     expect(by["upload-too"].fresh).toBe("upload");
+    expect(by.closed).toMatchObject({ fresh: null, needs_action: false });
+  });
+
+  it("a waiting email on a claim not yet sent does not count", () => {
+    const d = compose([cl({ id: "x", pending_email: true, last_email_at: daysFromNow(-1) })], q(), null);
+    expect(d[0]).toMatchObject({ fresh: null });
   });
 
   it("flags a fresh submission, and a document that arrived after submit", () => {
