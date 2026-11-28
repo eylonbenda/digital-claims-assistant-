@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { insurerLabelForDomain, senderLabel, splitQuoted } from "./display";
+import { displaySubject, insurerLabelForDomain, senderLabel, splitQuoted } from "./display";
 
 const OWN = "שלום רב,\nלצורך המשך הטיפול נבקש להעביר צילום רישיון נהיגה.\nבברכה, מחלקת תביעות";
 
@@ -70,5 +70,17 @@ describe("senderLabel", () => {
   it("insurerLabelForDomain is null for an unknown domain", () => {
     expect(insurerLabelForDomain("a@b.co")).toBeNull();
     expect(insurerLabelForDomain("a@migdal.co.il")).toBe("מגדל");
+  });
+});
+
+describe("displaySubject", () => {
+  it("drops reply/forward prefixes and the trailing claim id", () => {
+    expect(displaySubject("RE: FW: תביעת נזקי רכוש — אירוע מיום 02/11/2026 — 6e7e3dc4")).toBe("תביעת נזקי רכוש — אירוע מיום 02/11/2026");
+    expect(displaySubject("השב: תביעה — 6E7E3DC4")).toBe("תביעה");
+  });
+
+  it("leaves an ordinary subject alone", () => {
+    expect(displaySubject("פנייתך התקבלה")).toBe("פנייתך התקבלה");
+    expect(displaySubject("")).toBe("");
   });
 });

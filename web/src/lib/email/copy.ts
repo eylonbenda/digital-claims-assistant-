@@ -37,7 +37,7 @@ export const EMAIL_COPY = {
   pendingCount: (n: number) => (n === 1 ? "1 ממתין לטיפול" : `${n} ממתינים לטיפול`),
   pendingBadge: "ממתין לטיפול",
   sentTo: (insurer: string) => `שלחנו ל${insurer}`,
-  sentToInsurer: "נשלחה למבטחת",
+  statusPrefix: "סטטוס:",
   autoReply: "הודעה אוטומטית",
   autoUpdateAnyway: "לעדכן סטטוס בכל זאת",
   showQuoted: "הצגת ההודעה המקורית",

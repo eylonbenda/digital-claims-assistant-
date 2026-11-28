@@ -1,5 +1,5 @@
 import { EMAIL_COPY as C, emailTime } from "@/lib/email/copy";
-import { insurerLabelForDomain, senderLabel, splitQuoted } from "@/lib/email/display";
+import { displaySubject, insurerLabelForDomain, senderLabel, splitQuoted } from "@/lib/email/display";
 import type { EmailRow } from "@/lib/email/load";
 import { HANDLED_NONE, canUnassign } from "@/lib/email/pending";
 import { buildTimeline, type TimelineEvent, type TimelineItem } from "@/lib/email/timeline";
@@ -52,8 +52,7 @@ export default function ClaimTimeline(p: Props) {
       );
     }
     if (item.kind === "status") {
-      const label =
-        item.to === "sent" ? (p.insurerLabel ? C.sentTo(p.insurerLabel) : C.sentToInsurer) : HANDLING_LABEL[item.to];
+      const label = `${C.statusPrefix} ${HANDLING_LABEL[item.to]}`;
       return (
         <div key={key} className="text-center text-xs text-muted">
           <span className="rounded-full bg-canvas px-2.5 py-0.5 ring-1 ring-inset ring-line">{label}</span>
@@ -83,7 +82,7 @@ export default function ClaimTimeline(p: Props) {
               {C.deliveryFailed}
             </span>
           )}
-          <p className="mt-1 truncate text-xs text-muted" dir="auto">{e.subject || C.noSubject}</p>
+          <p className="mt-1 truncate text-xs text-muted" dir="auto">{displaySubject(e.subject) || C.noSubject}</p>
           {e.attachments.length > 0 && <p className="text-xs text-muted">{C.attachmentsCount(e.attachments.length)}</p>}
           {e.text_body?.trim() && (
             <details className="mt-1">
@@ -109,13 +108,13 @@ export default function ClaimTimeline(p: Props) {
             {own && <p className="mt-2 whitespace-pre-wrap break-words text-xs text-muted" dir="auto">{own}</p>}
           </details>
           {(canAct || unassign) && (
-            <div className="mt-2 space-y-2">
-              {canAct && (
-                <TimelineExpand label={C.autoUpdateAnyway} align="start">
-                  {actions(e)}
-                </TimelineExpand>
-              )}
-              {unassign}
+            <div className="mt-2">
+              <TimelineExpand label={canAct ? C.autoUpdateAnyway : C.unassign} align="start">
+                <div className="space-y-2">
+                  {canAct && actions(e)}
+                  {unassign}
+                </div>
+              </TimelineExpand>
             </div>
           )}
         </div>
@@ -144,7 +143,7 @@ export default function ClaimTimeline(p: Props) {
           </span>
           <span className="text-xs text-muted">{time}</span>
         </div>
-        {e.subject && <p className="truncate text-xs text-muted" dir="auto">{e.subject}</p>}
+        {displaySubject(e.subject) && <p className="truncate text-xs text-muted" dir="auto">{displaySubject(e.subject)}</p>}
         {own ? (
           <p className="mt-2 whitespace-pre-wrap break-words text-sm text-ink" dir="auto">{own}</p>
         ) : (

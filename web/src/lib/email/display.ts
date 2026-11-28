@@ -50,3 +50,12 @@ export function senderLabel(
   }
   return addr;
 }
+
+const REPLY_PREFIX = /^\s*((re|fw|fwd|aw|השב|העבר|תשובה)\s*:\s*)+/i;
+// The correlation id our submission subject ends with (first 8 hex of the claim id).
+const SHORT_ID_TAIL = /\s*—\s*[0-9a-f]{8}\s*$/i;
+
+/** A subject for reading: no RE:/FW: chain, no trailing claim id (it scrambles RTL text). */
+export function displaySubject(subject: string): string {
+  return subject.replace(REPLY_PREFIX, "").replace(SHORT_ID_TAIL, "").trim();
+}
