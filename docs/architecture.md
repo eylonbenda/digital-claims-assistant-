@@ -160,7 +160,9 @@ claim_emails    (id, agent_id → agents, claim_id → claims (nullable),
                  --   the matching outbound row, which also opens a manual task
                  --   handled_at/handled_as (migration 015): what the clerk decided
                  --   about an inbound email — a handling status it produced, or
-                 --   'none'. Pre-migration-015 inbound rows backfilled to 'none'.
+                 --   'none'; 'auto' = an automatic reply, stored handled at ingest
+                 --   (no migration — handled_as is free text). Pre-migration-015
+                 --   inbound rows backfilled to 'none'.
                  -- RLS: agent reads own via agent_id, writes service-role only
 claim_email_attachments (id, email_id → claim_emails, filename, mime,
                  size_bytes, storage_path)
