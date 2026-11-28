@@ -1,0 +1,52 @@
+// How a stored email reads to the clerk: whose it is, and what they actually wrote.
+// Pure — spec: docs/superpowers/specs/2026-11-28-email-timeline-design.md §5–6.
+import { INSURER_DIRECTORY } from "@/lib/submission/directory";
+import { addressOf } from "./classify";
+
+// Lines that open quoted reply history. Anchored to the start of a line, so a
+// "From:" inside a sentence is never a cut point.
+const QUOTE_START: RegExp[] = [
+  /^(From|מאת):\s/,
+  /^-{2,}\s*Original Message\s*-{2,}/i,
+  /^_{10,}\s*$/,
+  /^On .+ wrote:\s*$/,
+  /^בתאריך .+ כתב\/ה:\s*$/,
+  /^>/,
+];
+
+/** The sender's own text, and the quoted history below it (null when there is none). */
+export function splitQuoted(body: string | null): { own: string; quoted: string | null } {
+  if (!body) return { own: "", quoted: null };
+  const lines = body.split(/\r?\n/);
+  const at = lines.findIndex((l) => QUOTE_START.some((re) => re.test(l.trim())));
+  if (at <= 0) return { own: body, quoted: null };
+  const own = lines.slice(0, at).join("\n").trim();
+  // Nothing of their own above the quote (a bare forward): show it all, never an empty bubble.
+  if (!own) return { own: body, quoted: null };
+  return { own, quoted: lines.slice(at).join("\n").trim() };
+}
+
+/** The insurer whose mail domain the address is on (subdomains count), or null. */
+export function insurerLabelForDomain(addr: string): string | null {
+  const address = addressOf(addr);
+  if (!address) return null;
+  const domain = address.slice(address.lastIndexOf("@") + 1);
+  for (const entry of Object.values(INSURER_DIRECTORY)) {
+    if (entry.domains.some((d) => domain === d || domain.endsWith(`.${d}`))) return entry.label;
+  }
+  return null;
+}
+
+/** Insurer name by domain, else the claim's insurer when we wrote to this address, else the address. */
+export function senderLabel(
+  addr: string,
+  ctx: { claimInsurerLabel: string | null; outboundRecipients: string[] },
+): string {
+  const byDomain = insurerLabelForDomain(addr);
+  if (byDomain) return byDomain;
+  const address = addressOf(addr);
+  if (ctx.claimInsurerLabel && address && ctx.outboundRecipients.some((r) => addressOf(r) === address)) {
+    return ctx.claimInsurerLabel;
+  }
+  return addr;
+}
