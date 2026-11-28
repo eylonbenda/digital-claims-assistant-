@@ -10,6 +10,10 @@ export type DocView = {
   mime: string | null;
   uploaded_at: string;
   url: string | null; // short-lived signed URL, or null if signing failed
+  // One file filed under several types (lib/claims/shared-files.ts): on a filing of
+  // a part, the type of the file's original; on the original, the other filings.
+  bundledIn?: string | null;
+  alsoFiledAs?: string[];
 };
 
 // Hebrew labels + display order for all document types (claimant + agent uploads).
@@ -39,6 +43,7 @@ const DOC_META: { type: string; label: string; icon: string }[] = [
 ];
 
 const FALLBACK_META = { label: "מסמך", icon: "📎" };
+const labelOf = (type: string) => DOC_META.find((m) => m.type === type)?.label ?? type;
 
 function isImage(mime: string | null) {
   return !!mime && mime.startsWith("image/");
@@ -93,6 +98,7 @@ export default function ClaimDocuments({
               {items.map((d) => (
                 <div key={d.id} className="space-y-1">
                   <DocCard doc={d} onZoom={() => setZoom(d)} />
+                  {d.bundledIn && <p className="text-xs text-zinc-500">בתוך: {labelOf(d.bundledIn)}</p>}
                   {!closed && <DocActions claimId={claimId} doc={d} />}
                 </div>
               ))}
@@ -194,7 +200,12 @@ function DocActions({ claimId, doc }: { claimId: string; doc: DocView }) {
   }
 
   function remove() {
-    if (!window.confirm("למחוק את הקובץ מהתיק? אי אפשר לשחזר אותו.")) return;
+    const prompt = doc.bundledIn
+      ? `להסיר את הסימון "${labelOf(doc.type)}"? הקובץ נשאר בתיק תחת "${labelOf(doc.bundledIn)}".`
+      : doc.alsoFiledAs?.length
+        ? `למחוק את הקובץ מהתיק? הוא יימחק גם מ: ${doc.alsoFiledAs.map(labelOf).join(", ")}. אי אפשר לשחזר אותו.`
+        : "למחוק את הקובץ מהתיק? אי אפשר לשחזר אותו.";
+    if (!window.confirm(prompt)) return;
     call({ method: "DELETE" });
   }
 

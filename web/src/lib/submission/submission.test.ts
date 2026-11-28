@@ -270,3 +270,24 @@ describe("composeSubmission — demand form", () => {
     },
   );
 });
+
+describe("composeSubmission — one file under two types", () => {
+  test("a report that holds the fee invoice is attached once, under both labels", () => {
+    const r = composeSubmission({
+      claim: CLAIM,
+      checklist: [
+        doc("appraiser_report", "דוח שמאי", "appraiser_report"),
+        doc("assessor_fee_invoice", 'חשבון שכ"ט שמאי', "assessor_fee_invoice"),
+      ],
+      docs: [
+        { type: "appraiser_report", storage_path: "c/1/report.pdf" },
+        { type: "assessor_fee_invoice", storage_path: "c/1/report.pdf" },
+      ],
+      forms: [],
+      demandForms: [],
+    });
+    if (!r) throw new Error("expected submission");
+    expect(r.attachments).toEqual([{ label: 'דוח שמאי + חשבון שכ"ט שמאי', storagePath: "c/1/report.pdf" }]);
+    expect(r.body).toContain('- דוח שמאי + חשבון שכ"ט שמאי');
+  });
+});

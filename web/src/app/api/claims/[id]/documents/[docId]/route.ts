@@ -5,6 +5,7 @@ import { reportError, serverError } from "@/lib/observability/report";
 import { AGENT_DOC_TYPES } from "@/lib/claims/agent-doc-types";
 import { sniffFileType } from "@/lib/files/sniff";
 import { recordDocAmounts, wantsDocAmounts } from "@/lib/demand/suggest-on-file";
+import { deletionPlan, type FileRow } from "@/lib/claims/shared-files";
 
 export const runtime = "nodejs";
 // Re-filing a document as the appraiser report or fee invoice reads its amounts (bounded at 25s).
@@ -36,7 +37,7 @@ async function loadOwned(id: string, docId: string) {
 
   const { data: doc } = await supabase
     .from("claim_documents")
-    .select("id, type, storage_path")
+    .select("id, type, storage_path, uploaded_at")
     .eq("id", docId)
     .eq("claim_id", id)
     .single();
@@ -51,27 +52,44 @@ async function loadOwned(id: string, docId: string) {
 // nothing. The checklist is computed live from the rows, so the item flips back to
 // missing on the next render. The task engine is forward-only — a chase task
 // already completed by this doc stays done.
+// One file can carry several rows (a report that holds the fee invoice): deleting
+// the file's original takes the other rows with it; deleting another row leaves
+// the file (lib/claims/shared-files.ts).
 export async function DELETE(_request: Request, { params }: Ctx) {
   const { id, docId } = await params;
   const owned = await loadOwned(id, docId);
   if (owned.error) return owned.error;
-  const { doc } = owned;
+  const doc = owned.doc as FileRow;
 
   const svc = createServiceClient();
-  const { error: delErr } = await svc.from("claim_documents").delete().eq("id", doc.id);
+  const { data: onPath, error: pathErr } = await svc
+    .from("claim_documents")
+    .select("id, type, storage_path, uploaded_at")
+    .eq("claim_id", id)
+    .eq("storage_path", doc.storage_path);
+  if (pathErr) return serverError(ROUTE, pathErr, { claimId: id, step: "rows on file" });
+  const rows = (onPath ?? []) as FileRow[];
+  const plan = deletionPlan(doc, rows.some((r) => r.id === doc.id) ? rows : [doc, ...rows]);
+
+  const { error: delErr } = await svc.from("claim_documents").delete().in("id", plan.rowIds);
   if (delErr) return serverError(ROUTE, delErr, { claimId: id, step: "delete row" });
 
-  const { error: rmErr } = await svc.storage.from(BUCKET).remove([doc.storage_path]);
-  if (rmErr) await reportError(ROUTE, rmErr, { claimId: id, step: "remove object" });
+  if (plan.removeObject) {
+    const { error: rmErr } = await svc.storage.from(BUCKET).remove([doc.storage_path]);
+    if (rmErr) await reportError(ROUTE, rmErr, { claimId: id, step: "remove object" });
+  }
 
-  const { error: evErr } = await svc.from("claim_events").insert({
-    claim_id: id,
-    type: "document_deleted",
-    payload_json: { type: doc.type },
-  });
+  const typeById = new Map(rows.map((r) => [r.id, r.type]));
+  const { error: evErr } = await svc.from("claim_events").insert(
+    plan.rowIds.map((rowId) => ({
+      claim_id: id,
+      type: "document_deleted",
+      payload_json: { type: rowId === doc.id ? doc.type : typeById.get(rowId) },
+    })),
+  );
   if (evErr) await reportError(ROUTE, evErr, { claimId: id, step: "event" });
 
-  return Response.json({ ok: true });
+  return Response.json({ ok: true, deleted: plan.rowIds.length });
 }
 
 // PATCH /api/claims/[id]/documents/[docId]  { type } — re-file a document under the
