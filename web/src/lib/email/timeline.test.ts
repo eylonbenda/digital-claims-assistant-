@@ -1,0 +1,102 @@
+import { describe, expect, it } from "vitest";
+import type { EmailRow } from "./load";
+import { buildTimeline, type TimelineEvent, type TimelineItem } from "./timeline";
+
+const NOW = new Date("2026-11-28T12:00:00Z");
+const day = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString();
+const sent = { handlingEffective: "sent" as const, closed: false };
+
+let seq = 0;
+function mail(over: Partial<EmailRow> & { received_at: string }): EmailRow {
+  return {
+    id: `e${++seq}`, kind: "insurer", direction: "inbound", delivery_failed: false,
+    from_addr: "dana@fnx.co.il", to_addrs: ["x@in.opentik.co.il"], subject: "", text_body: "",
+    attachments_dropped: false, handled_at: null, handled_as: null, match_method: "subject_id",
+    attachments: [], ...over,
+  };
+}
+const outbound = (at: string) => mail({ direction: "outbound", received_at: at, match_method: null });
+const ev = (type: TimelineEvent["type"], at: string, payload: TimelineEvent["payload_json"] = null): TimelineEvent => ({
+  type, created_at: at, payload_json: payload,
+});
+const kinds = (items: TimelineItem[]) =>
+  items.map((i) => (i.kind === "gap" ? `gap:${i.days}${i.waiting ? "w" : ""}` : i.kind === "status" ? `status:${i.to}` : `email:${i.email.direction}`));
+
+describe("buildTimeline", () => {
+  it("orders emails (given newest-first) and status events oldest to newest", () => {
+    const emails = [mail({ received_at: day(1) }), outbound(day(2))];
+    const events = [ev("submission_confirmed", day(2)), ev("handling_changed", day(1), { to: "docs_requested", note: "רישיון" })];
+    const { items } = buildTimeline(emails, events, { now: NOW, claim: { handlingEffective: "docs_requested", closed: false } });
+    expect(kinds(items)).toEqual(["email:outbound", "status:sent", "email:inbound", "status:docs_requested"]);
+    expect(items[3]).toMatchObject({ kind: "status", note: "רישיון" });
+  });
+
+  it("marks a gap of 3+ days between neighbours, not a shorter one", () => {
+    const { items } = buildTimeline([mail({ received_at: day(1) }), outbound(day(7))], [], { now: NOW, claim: sent });
+    expect(kinds(items)).toEqual(["email:outbound", "gap:6", "email:inbound"]);
+    const short = buildTimeline([mail({ received_at: day(1) }), outbound(day(3))], [], { now: NOW, claim: sent });
+    expect(kinds(short.items)).toEqual(["email:outbound", "email:inbound"]);
+  });
+
+  it("ends with a waiting gap while the insurer has not answered", () => {
+    const { items } = buildTimeline([outbound(day(5))], [], { now: NOW, claim: sent });
+    expect(kinds(items)).toEqual(["email:outbound", "gap:5w"]);
+  });
+
+  it("no waiting gap when the last word is the insurer's", () => {
+    const { items } = buildTimeline([mail({ received_at: day(4) }), outbound(day(5))], [], { now: NOW, claim: sent });
+    expect(kinds(items)).toEqual(["email:outbound", "email:inbound"]);
+  });
+
+  it("an automatic reply does not count as an answer", () => {
+    // An auto-ack lands minutes after the send.
+    const ack = mail({ received_at: new Date(Date.parse(day(5)) + 120_000).toISOString(), match_method: "auto_ack" });
+    const { items } = buildTimeline([ack, outbound(day(5))], [], { now: NOW, claim: sent });
+    expect(kinds(items)).toEqual(["email:outbound", "email:inbound", "gap:5w"]);
+    expect(items[1]).toMatchObject({ auto: true, pending: false });
+  });
+
+  it("no waiting gap on a closed or never-sent claim", () => {
+    expect(kinds(buildTimeline([outbound(day(5))], [], { now: NOW, claim: { handlingEffective: "paid", closed: true } }).items)).toEqual(["email:outbound"]);
+    expect(kinds(buildTimeline([outbound(day(5))], [], { now: NOW, claim: { handlingEffective: null, closed: false } }).items)).toEqual(["email:outbound"]);
+  });
+
+  it("works for a legacy sent claim with no status events", () => {
+    const { items } = buildTimeline([outbound(day(10))], [], { now: NOW, claim: sent });
+    expect(kinds(items)).toEqual(["email:outbound", "gap:10w"]);
+  });
+
+  it("counts only pending emails", () => {
+    const r = buildTimeline(
+      [mail({ received_at: day(1) }), mail({ received_at: day(2), handled_at: day(1), handled_as: "none" }), outbound(day(3))],
+      [], { now: NOW, claim: sent },
+    );
+    expect(r.pendingCount).toBe(1);
+    expect(r.items.find((i) => i.kind === "email" && i.pending)).toBeDefined();
+  });
+
+  it("pre-015 fallback (everything handled) shows nothing pending", () => {
+    const r = buildTimeline([mail({ received_at: day(1), handled_at: day(1) })], [], { now: NOW, claim: sent });
+    expect(r.pendingCount).toBe(0);
+  });
+
+  it("collapses a long history to the last 6 entries, never starting on a gap", () => {
+    // 10 emails, 4 days apart, oldest first after sorting → gaps between all of them.
+    const emails = Array.from({ length: 10 }, (_, i) => mail({ received_at: day(40 - i * 4) }));
+    const r = buildTimeline(emails, [], { now: NOW, claim: sent });
+    const visible = r.items.slice(r.hiddenCount);
+    expect(visible[0].kind).toBe("email");
+    expect(visible.filter((i) => i.kind === "email")).toHaveLength(6);
+    expect(buildTimeline(emails, [], { now: NOW, claim: sent, expandAll: true }).hiddenCount).toBe(0);
+  });
+
+  it("does not collapse 8 entries or fewer", () => {
+    const emails = Array.from({ length: 8 }, (_, i) => mail({ received_at: day(9 - i) }));
+    expect(buildTimeline(emails, [], { now: NOW, claim: sent }).hiddenCount).toBe(0);
+  });
+
+  it("skips a status event with an unknown target", () => {
+    const { items } = buildTimeline([], [ev("handling_changed", day(1), { to: "bogus" })], { now: NOW, claim: sent });
+    expect(items).toEqual([]);
+  });
+});
