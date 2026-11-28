@@ -75,6 +75,7 @@ const INSURER_LABEL: Record<string, string> = {
   kash: "קש",
   wesure: "ווישור",
   anchor: "אנקור",
+  direct: "ביטוח ישיר",
 };
 
 const TYPE_LABEL: Record<string, string> = {

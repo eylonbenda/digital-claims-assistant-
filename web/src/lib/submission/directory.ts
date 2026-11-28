@@ -50,6 +50,7 @@ export const INSURER_DIRECTORY: Record<string, DirectoryEntry> = {
   kash: entry("קש"),
   wesure: entry("ווישור", { domains: ["we-sure.co.il"] }),
   anchor: entry("אנקור"),
+  direct: entry("ביטוח ישיר"),
 };
 
 /** The intake address for a claim track, or null when we have none (manual entry). */
