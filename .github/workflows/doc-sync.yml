@@ -1,15 +1,22 @@
 name: doc-sync
 
-# Runs the doc-sync skill whenever a PR is opened, so docs/ stays consistent
-# with the code the PR introduces. If docs drift, the bot commits the fixes to
-# the PR branch and posts a summary comment.
+# Opt-in fallback: runs the doc-sync skill on a PR only when the `doc-sync` label
+# is added. If docs drift, the bot commits the fixes to the PR branch and posts a
+# summary comment.
+#
+# Why opt-in (2026-11-28): this Action bills the API key with real money — it was
+# ~$36 of a $40 month (Sonnet 5), while the app's own calls ran on promo credit.
+# The primary path is now the Claude session that builds the change: it runs the
+# doc-sync skill before `gh pr create` (see CLAUDE.md → Workflow), which is billed
+# to the Claude subscription, not the API key. Use the label for PRs that were not
+# built in a Claude session, or when a re-check is wanted.
 #
 # `paths` gate: only run when the PR actually touches code. On a docs-only PR the
 # base-vs-head code diff is empty, so doc-sync has nothing to reconcile against and
 # would wrongly "correct" docs to look unbuilt — skip it entirely in that case.
 on:
   pull_request:
-    types: [opened, reopened]
+    types: [labeled]
     paths:
       - 'web/**'
       - 'poc/**'
@@ -26,8 +33,10 @@ concurrency:
 
 jobs:
   doc-sync:
-    # Skip fork PRs (no secret access) and bot-authored PRs (avoid loops).
+    # Only the `doc-sync` label triggers it. Skip fork PRs (no secret access) and
+    # bot-authored PRs (avoid loops).
     if: >-
+      github.event.label.name == 'doc-sync' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
       github.event.pull_request.user.type != 'Bot'
     runs-on: ubuntu-latest
