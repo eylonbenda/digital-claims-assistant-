@@ -5,11 +5,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const state = {
   user: { id: "u1" } as { id: string } | null,
   claim: { id: "c1", status: "submitted" } as { id: string; status: string } | null,
-  doc: { id: "d1", type: "drivers_license", storage_path: "c1/drivers_license/1.jpg" } as
-    | { id: string; type: string; storage_path: string }
+  doc: { id: "d1", type: "drivers_license", storage_path: "c1/drivers_license/1.jpg", uploaded_at: "2026-11-28T10:00:00Z" } as
+    | { id: string; type: string; storage_path: string; uploaded_at: string }
     | null,
+  // Other rows filed on the same file (a report that holds the fee invoice).
+  siblings: [] as { id: string; type: string; storage_path: string; uploaded_at: string }[],
   writes: [] as string[],
 };
+
+type Row = { type: string; payload_json?: { type?: string } };
 
 function readChain(table: string) {
   const chain = {
@@ -30,11 +34,24 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/service", () => ({
   createServiceClient: () => ({
     from: (t: string) => ({
-      delete: () => ({ eq: async () => (state.writes.push(`delete ${t}`), { error: null }) }),
+      // The rows on the document's file: the document itself plus its siblings.
+      select: () => {
+        const chain = { eq: () => chain, then: (ok: (v: unknown) => unknown) => ok({ data: [state.doc, ...state.siblings], error: null }) };
+        return chain;
+      },
+      delete: () => ({
+        in: async (_c: string, ids: string[]) => (state.writes.push(`delete ${t} ${ids.join(",")}`), { error: null }),
+      }),
       update: (v: { type: string }) => ({
         eq: async () => (state.writes.push(`update ${t} ${v.type}`), { error: null }),
       }),
-      insert: async (v: { type: string }) => (state.writes.push(`insert ${t} ${v.type}`), { error: null }),
+      insert: async (v: Row | Row[]) => {
+        for (const e of Array.isArray(v) ? v : [v]) {
+          const of = Array.isArray(v) && e.payload_json?.type ? ` ${e.payload_json.type}` : "";
+          state.writes.push(`insert ${t} ${e.type}${of}`);
+        }
+        return { error: null };
+      },
     }),
     storage: {
       from: () => ({
@@ -60,7 +77,8 @@ const patch = (body: unknown) =>
 beforeEach(() => {
   state.user = { id: "u1" };
   state.claim = { id: "c1", status: "submitted" };
-  state.doc = { id: "d1", type: "drivers_license", storage_path: "c1/drivers_license/1.jpg" };
+  state.doc = { id: "d1", type: "drivers_license", storage_path: "c1/drivers_license/1.jpg", uploaded_at: "2026-11-28T10:00:00Z" };
+  state.siblings = [];
   state.writes = [];
   runEngine.mockClear();
 });
@@ -70,9 +88,33 @@ describe("DELETE /api/claims/[id]/documents/[docId]", () => {
     const res = await DELETE(new Request("http://x"), ctx);
     expect(res.status).toBe(200);
     expect(state.writes).toEqual([
-      "delete claim_documents",
+      "delete claim_documents d1",
       "remove c1/drivers_license/1.jpg",
-      "insert claim_events document_deleted",
+      "insert claim_events document_deleted drivers_license",
+    ]);
+  });
+
+  it("the report a fee invoice was filed from: both rows and the file go", async () => {
+    const path = "c1/appraiser_report/1.pdf";
+    state.doc = { id: "d1", type: "appraiser_report", storage_path: path, uploaded_at: "2026-11-28T10:00:00Z" };
+    state.siblings = [{ id: "f1", type: "assessor_fee_invoice", storage_path: path, uploaded_at: "2026-11-28T10:00:09Z" }];
+    expect((await DELETE(new Request("http://x"), ctx)).status).toBe(200);
+    expect(state.writes).toEqual([
+      "delete claim_documents d1,f1",
+      `remove ${path}`,
+      "insert claim_events document_deleted appraiser_report",
+      "insert claim_events document_deleted assessor_fee_invoice",
+    ]);
+  });
+
+  it("the fee invoice filed from a report: only its row; the file stays", async () => {
+    const path = "c1/appraiser_report/1.pdf";
+    state.doc = { id: "d1", type: "assessor_fee_invoice", storage_path: path, uploaded_at: "2026-11-28T10:00:09Z" };
+    state.siblings = [{ id: "r1", type: "appraiser_report", storage_path: path, uploaded_at: "2026-11-28T10:00:00Z" }];
+    expect((await DELETE(new Request("http://x"), ctx)).status).toBe(200);
+    expect(state.writes).toEqual([
+      "delete claim_documents d1",
+      "insert claim_events document_deleted assessor_fee_invoice",
     ]);
   });
 

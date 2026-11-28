@@ -695,6 +695,11 @@ cd web ; npm run dev
 - **Quirks:** blanks are underscore runs inside a single text item, so their positions were measured from the render rather than from `coords.mjs`. Description lines 2–3 sit ~60pt in from the row's left edge (one width for all three lines). The TP owner-name blank is ~58pt, set at size 7.5, so long names overflow. `area_type: parking` ticks the *open-lot* box (the form also has a closed-lot box).
 - **Not on the form:** `claim_type`, `fault`, `insurance_type`, `garage.*`, insured ID/email. **On the form, no canonical key:** driver-is-insured box, gender, TP driver address/phones/make, licence revocation, injured phone/location, damage-point diagram, signatures.
 
+### Done since last sync (2026-11-28 — promo video on the landing page)
+- **No migration.** `web/src/app/page.tsx` gains a `#video` section right after the insurer strip, plus a "צפו בסרטון — פחות מדקה" link under the hero CTA. Plain `<video controls playsInline preload="none">` — nothing downloads until the visitor presses play.
+- Assets: `web/public/landing/promo.mp4` (5.4 MB, 55s, 1920×1080, with narration) and `promo-poster.jpg`. The video is the **garage 16:9 live-footage cut** rendered by `training/promo` (`promo:edit`) on 2026-11-26, remuxed with `-movflags +faststart` so it streams. Its end card shows the same demo number as the page (052-448-8867).
+- **To swap in a new cut:** re-render, then `ffmpeg -i out/promo/garage-16x9.mp4 -c copy -movflags +faststart web/public/landing/promo.mp4` and regenerate the poster from ~2s in.
+
 ### Done since last sync (2026-11-28 — claim email timeline, auto-replies never "waiting")
 - **No migration.** `handled_as='auto'` rides on migration 015's free-text column.
 - **The claim's correspondence is now a chat-style timeline** (`web/src/app/dashboard/[id]/ClaimTimeline.tsx` + `TimelineExpand.tsx`, replacing `CorrespondencePanel.tsx`). It shows emails and `submission_confirmed`/`handling_changed` events oldest → newest, with gap markers ("N ימים", "ממתינים N ימים לתשובה" from our last real step), the sender as the insurer's name, quoted history folded, and the last 6 entries when the history is long. Once the claim is sent it leads the סקירה tab. A waiting email is highlighted and counted in the header; `id="correspondence"` is kept for the cockpit's scroll.

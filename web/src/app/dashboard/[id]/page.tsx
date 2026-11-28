@@ -42,6 +42,7 @@ import { buildSubmission, type SubmissionSource } from "@/lib/submission/build";
 import SubmissionPanel, { type SubmissionView } from "./SubmissionPanel";
 import ClaimTimeline from "./ClaimTimeline";
 import type { TimelineEvent } from "@/lib/email/timeline";
+import { bundledIn } from "@/lib/claims/shared-files";
 import { loadClaimEmails, loadEmailFeature } from "@/lib/email/load";
 import { isPendingEmail } from "@/lib/email/pending";
 
@@ -284,10 +285,11 @@ export default async function ClaimDetailPage({
   const docs: DocView[] = [];
   const forms: GeneratedForm[] = [];
   let urlByPath = new Map<string, string | null>();
-  const allPaths = [
+  // A file filed under two types (a report that holds the fee invoice) is signed once.
+  const allPaths = [...new Set([
     ...(rows ?? []).map((r) => r.storage_path),
     ...(formRows ?? []).map((r) => r.storage_path),
-  ];
+  ])];
   if (allPaths.length) {
     const svc = createServiceClient();
     const { data: signed } = await svc.storage
@@ -298,6 +300,7 @@ export default async function ClaimDetailPage({
         s.path ? [[s.path, s.error ? null : s.signedUrl] as [string, string | null]] : [],
       ),
     );
+    const partOf = bundledIn(rows ?? []);
     for (const r of rows ?? []) {
       docs.push({
         id: r.id,
@@ -305,6 +308,10 @@ export default async function ClaimDetailPage({
         mime: r.mime,
         uploaded_at: r.uploaded_at,
         url: urlByPath.get(r.storage_path) ?? null,
+        bundledIn: partOf.get(r.id) ?? null,
+        alsoFiledAs: (rows ?? [])
+          .filter((o) => o.id !== r.id && o.storage_path === r.storage_path && partOf.has(o.id) && !partOf.has(r.id))
+          .map((o) => o.type),
       });
     }
     for (const r of accidentFormRows) {

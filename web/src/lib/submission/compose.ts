@@ -71,7 +71,11 @@ export function composeSubmission(input: {
     const paths = byType.get(item.docType) ?? [];
     paths.forEach((path, i) => {
       const label = paths.length > 1 ? `${item.label} (${i + 1}/${paths.length})` : item.label;
-      attachments.push({ label, storagePath: path });
+      // One file filed under two types (a report that holds the fee invoice) is
+      // attached once, under both labels.
+      const same = attachments.find((a) => a.storagePath === path);
+      if (same) same.label = `${same.label} + ${label}`;
+      else attachments.push({ label, storagePath: path });
     });
   }
   // The generated demand form belongs to the third_party_report track only — the
