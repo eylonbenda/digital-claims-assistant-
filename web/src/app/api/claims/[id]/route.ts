@@ -66,7 +66,8 @@ export async function DELETE(
   const pathsErr = docs.error ?? forms.error;
   // Deleting without the paths would orphan the files (ID / licence photos) for good.
   if (pathsErr) return serverError(ROUTE, pathsErr, { claimId: id, step: "read paths" });
-  const paths = [...(docs.data ?? []), ...(forms.data ?? [])].map((r) => r.storage_path as string);
+  // One file can carry several document rows (a report that holds the fee invoice).
+  const paths = [...new Set([...(docs.data ?? []), ...(forms.data ?? [])].map((r) => r.storage_path as string))];
 
   // Compare-and-set on the status the guard saw: a send that lands in between makes
   // this match 0 rows, and the claim survives.

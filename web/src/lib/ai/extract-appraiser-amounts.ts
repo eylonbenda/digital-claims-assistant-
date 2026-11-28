@@ -15,6 +15,8 @@ export type AppraiserAmounts = {
   /** The appraiser's own fee before VAT, when the file states it. */
   assessor_fee: number | null;
   assessor_fee_verified: boolean;
+  /** The fee invoice itself is in the file, not just a fee line in the report. */
+  fee_invoice_included: boolean;
 };
 
 const DEFAULT_TIMEOUT_MS = 25_000;
@@ -29,10 +31,12 @@ const SCHEMA = {
     diminished_value: { type: "number" },
     fee_before_vat: { type: "number" },
     fee_incl_vat: { type: "number" },
+    contains_fee_invoice: { type: "boolean" },
     confident: { type: "boolean" },
   },
   required: [
-    "repair_before_vat", "repair_incl_vat", "diminished_value", "fee_before_vat", "fee_incl_vat", "confident",
+    "repair_before_vat", "repair_incl_vat", "diminished_value", "fee_before_vat", "fee_incl_vat",
+    "contains_fee_invoice", "confident",
   ],
   additionalProperties: false,
 } as const;
@@ -44,6 +48,7 @@ const SYSTEM = `You read an Israeli vehicle appraiser's report (דו"ח שמאי
 - diminished_value — the diminished value (ירידת ערך) as an amount in ILS. If the report states only a percentage and no amount, use 0.
 - fee_before_vat — the appraiser's own fee for the report (שכ"ט שמאי), before VAT. The file may contain the appraiser's fee invoice (חשבון / חשבונית שכ"ט) alongside the report, or the report may state the fee in a line of its own. Use 0 when the file does not state the fee.
 - fee_incl_vat — the same fee including VAT (סה"כ לתשלום / סה"כ כולל מע"מ), if the file prints it.
+- contains_fee_invoice — true only when the file includes the appraiser's fee invoice itself: a separate page or section headed חשבון / חשבונית (מס) for the appraiser's fee, with its own number or totals. A fee line inside the report, or a mention of the fee, is not the invoice: false.
 
 Rules:
 - Copy only figures printed in the report. Never calculate, estimate or convert a figure yourself. Use 0 for any figure the report does not print.
@@ -80,6 +85,7 @@ export function parseAppraiserAmounts(text: string): AppraiserAmounts | null {
   return {
     repair, diminished_value: diminished, verified,
     assessor_fee: fee.net, assessor_fee_verified: fee.verified,
+    fee_invoice_included: v.contains_fee_invoice === true,
   };
 }
 
