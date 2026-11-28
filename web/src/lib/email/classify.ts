@@ -51,3 +51,13 @@ export function isOwnMail(
   const marker = FORWARD_HEADER.toLowerCase();
   return Object.keys(email.headers).some((name) => name.toLowerCase() === marker);
 }
+
+// RFC 3834 auto-replies, plus the vendor markers older autoresponders use. Header
+// names arrive lower-cased (provider.ts). Only headers decide: a body that says
+// "your request was received" may still ask for documents, so it is never read.
+export function isAutoReply(headers: Record<string, string>): boolean {
+  const submitted = headers["auto-submitted"]?.trim().toLowerCase();
+  if (submitted && submitted !== "no") return true;
+  if ("x-autoreply" in headers || "x-autorespond" in headers) return true;
+  return headers.precedence?.trim().toLowerCase() === "auto_reply";
+}

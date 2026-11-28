@@ -2,9 +2,20 @@
 // answer. Pure — spec: docs/superpowers/specs/2026-11-22-insurer-email-actions-design.md
 import { canTransition } from "@/lib/handling/transitions";
 import { HANDLING_STATUSES, type HandlingStatus } from "@/lib/handling/types";
+import type { MatchMethod } from "./types";
 
 /** handled_as for an email dismissed without a status change. */
 export const HANDLED_NONE = "none";
+/** handled_as for an automatic reply, stored handled at ingest — nothing to decide. */
+export const HANDLED_AUTO = "auto";
+
+type MailLike = { direction: "outbound" | "inbound"; handled_as?: string | null; match_method?: MatchMethod | null };
+
+// An auto-reply (stored as HANDLED_AUTO), or an insurer auto-ack filed by timing.
+// The second covers acks stored before ingest learned to mark them.
+export function isAutoEmail(email: MailLike): boolean {
+  return email.direction === "inbound" && (email.handled_as === HANDLED_AUTO || email.match_method === "auto_ack");
+}
 
 export type PendingClaim = { handlingEffective: HandlingStatus | null; closed: boolean };
 
@@ -12,11 +23,12 @@ export type PendingClaim = { handlingEffective: HandlingStatus | null; closed: b
 // still the insurer's answer. Mail that arrived before the claim was sent, or on
 // a closed claim, has no status to update.
 export function isPendingEmail(
-  email: { direction: "outbound" | "inbound"; handled_at: string | null },
+  email: MailLike & { handled_at: string | null },
   claim: PendingClaim,
 ): boolean {
   return (
-    email.direction === "inbound" && !email.handled_at && !!claim.handlingEffective && !claim.closed
+    email.direction === "inbound" && !email.handled_at && !isAutoEmail(email) &&
+    !!claim.handlingEffective && !claim.closed
   );
 }
 
@@ -24,7 +36,10 @@ export function isPendingEmail(
 // by a match that can be wrong; and a message the claim's status was set from stays,
 // because it is the record of why the status changed.
 export function canUnassign(email: { direction: "outbound" | "inbound"; handled_as: string | null }): boolean {
-  return email.direction === "inbound" && (!email.handled_as || email.handled_as === HANDLED_NONE);
+  return (
+    email.direction === "inbound" &&
+    (!email.handled_as || email.handled_as === HANDLED_NONE || email.handled_as === HANDLED_AUTO)
+  );
 }
 
 // The statuses an insurer's email can move the claim to. "sent" is the business's

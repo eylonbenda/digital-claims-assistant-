@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { emailTargets, canUnassign, isPendingEmail, prefillNote } from "./pending";
+import { HANDLED_AUTO, emailTargets, canUnassign, isAutoEmail, isPendingEmail, prefillNote } from "./pending";
 
 const inbound = { direction: "inbound" as const, handled_at: null };
 const sentClaim = { handlingEffective: "sent" as const, closed: false };
@@ -69,5 +69,25 @@ describe("canUnassign", () => {
   test("keeps an email the status was set from, and anything we sent", () => {
     expect(canUnassign({ direction: "inbound", handled_as: "in_review" })).toBe(false);
     expect(canUnassign({ direction: "outbound", handled_as: null })).toBe(false);
+  });
+});
+
+describe("isAutoEmail", () => {
+  test("an email stored as an automatic reply, or filed as an insurer auto-ack, is automatic", () => {
+    expect(isAutoEmail({ direction: "inbound", handled_as: HANDLED_AUTO })).toBe(true);
+    expect(isAutoEmail({ direction: "inbound", handled_as: null, match_method: "auto_ack" })).toBe(true);
+  });
+
+  test("anything we sent, and ordinary replies, are not", () => {
+    expect(isAutoEmail({ direction: "outbound", handled_as: null, match_method: "auto_ack" })).toBe(false);
+    expect(isAutoEmail({ direction: "inbound", handled_as: null, match_method: "subject_id" })).toBe(false);
+  });
+
+  test("an auto-ack stored before auto-detection existed is not pending", () => {
+    expect(isPendingEmail({ ...inbound, handled_as: null, match_method: "auto_ack" }, sentClaim)).toBe(false);
+  });
+
+  test("an automatic reply can still go back to the inbox", () => {
+    expect(canUnassign({ direction: "inbound", handled_as: HANDLED_AUTO })).toBe(true);
   });
 });
