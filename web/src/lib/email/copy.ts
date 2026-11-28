@@ -32,6 +32,21 @@ export const EMAIL_COPY = {
   evidenceFromEmail: "מהמייל",
   evidenceOther: "קובץ אחר",
 
+  // Claim timeline (spec 2026-11-28-email-timeline).
+  timelineWith: (insurer: string) => `התכתבות עם ${insurer}`,
+  pendingCount: (n: number) => (n === 1 ? "1 ממתין לטיפול" : `${n} ממתינים לטיפול`),
+  pendingBadge: "ממתין לטיפול",
+  sentTo: (insurer: string) => `שלחנו ל${insurer}`,
+  sentToInsurer: "נשלחה למבטחת",
+  autoReply: "הודעה אוטומטית",
+  autoUpdateAnyway: "לעדכן סטטוס בכל זאת",
+  showQuoted: "הצגת ההודעה המקורית",
+  showEarlier: (n: number) => `הצגת ${n} פריטים קודמים`,
+  gapDays: (d: number) => `${d} ימים`,
+  waitingDays: (d: number) => `ממתינים ${d} ימים לתשובה`,
+  attachmentsCount: (n: number) => (n === 1 ? "קובץ מצורף אחד" : `${n} קבצים מצורפים`),
+  showSent: "הצגת המייל שנשלח",
+
   sendButton: "שליחה למבטחת",
   confirmTitle: "לשלוח את התיק למבטחת?",
   confirmTo: "אל",

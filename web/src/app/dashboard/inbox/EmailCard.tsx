@@ -1,4 +1,5 @@
 import { EMAIL_COPY as C, emailTime } from "@/lib/email/copy";
+import { senderLabel, splitQuoted } from "@/lib/email/display";
 import type { EmailRow } from "@/lib/email/load";
 
 // One stored message. The body is third-party text: rendered as plain text only,
@@ -13,7 +14,9 @@ export default function EmailCard({
   children?: React.ReactNode;
 }) {
   const outbound = email.direction === "outbound";
-  const body = email.text_body?.trim() ?? "";
+  const { own, quoted } = splitQuoted(email.text_body);
+  const body = own.trim();
+  const from = senderLabel(email.from_addr, { claimInsurerLabel: null, outboundRecipients: [] });
   const long = body.length > 320 || body.split("\n").length > 5;
 
   return (
@@ -21,7 +24,9 @@ export default function EmailCard({
       <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="font-medium text-ink">{email.subject || C.noSubject}</span>
+            <span className="font-medium text-ink">
+              {outbound ? email.subject || C.noSubject : <bdi>{from}</bdi>}
+            </span>
             {outbound && (
               <span className="rounded bg-brand-soft px-1.5 py-0.5 text-xs font-medium text-brand">
                 {C.sentByUs}
@@ -33,10 +38,15 @@ export default function EmailCard({
               </span>
             )}
           </div>
-          <div className="mt-0.5 truncate text-xs text-muted">
-            {outbound && `${C.to}: `}
-            <bdi dir="ltr">{outbound ? email.to_addrs.join(", ") : email.from_addr}</bdi>
-          </div>
+          {(outbound || from !== email.from_addr) && (
+            <div className="mt-0.5 truncate text-xs text-muted">
+              {outbound && `${C.to}: `}
+              <bdi dir="ltr">{outbound ? email.to_addrs.join(", ") : email.from_addr}</bdi>
+            </div>
+          )}
+          {!outbound && (
+            <div className="truncate text-xs text-muted" dir="auto">{email.subject || C.noSubject}</div>
+          )}
         </div>
         <span className="shrink-0 text-xs text-muted">{emailTime(email.received_at, now)}</span>
       </div>
@@ -63,6 +73,13 @@ export default function EmailCard({
         )
       ) : (
         <p className="mt-3 text-sm text-muted">{C.noBody}</p>
+      )}
+
+      {quoted && (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-xs font-medium text-brand">{C.showQuoted}</summary>
+          <p className="mt-2 whitespace-pre-wrap break-words text-xs text-muted" dir="auto">{quoted}</p>
+        </details>
       )}
 
       {email.attachments_dropped && (

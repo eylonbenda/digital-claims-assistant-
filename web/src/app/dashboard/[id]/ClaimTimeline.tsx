@@ -1,0 +1,221 @@
+import { EMAIL_COPY as C, emailTime } from "@/lib/email/copy";
+import { insurerLabelForDomain, senderLabel, splitQuoted } from "@/lib/email/display";
+import type { EmailRow } from "@/lib/email/load";
+import { HANDLED_NONE, canUnassign } from "@/lib/email/pending";
+import { buildTimeline, type TimelineEvent, type TimelineItem } from "@/lib/email/timeline";
+import { HANDLING_LABEL } from "@/lib/handling/copy";
+import { isHandlingStatus, type HandlingStatus } from "@/lib/handling/types";
+import EmailActions from "./EmailActions";
+import TimelineExpand from "./TimelineExpand";
+import UnassignEmail from "./UnassignEmail";
+
+type Props = {
+  emails: EmailRow[];
+  events: TimelineEvent[];
+  now: Date;
+  claimId: string;
+  insurerLabel: string | null;
+  handlingEffective: HandlingStatus | null;
+  claimClosed: boolean;
+  demandAmount?: number | null;
+  paidSoFar?: number | null;
+};
+
+// The claim's correspondence as a conversation, oldest first: what we sent on one
+// side, what came back on the other, status changes and long waits in between.
+// An email still waiting for the clerk is the loud one, with its status actions;
+// automatic replies stay quiet. Spec: 2026-11-28-email-timeline-design.md.
+export default function ClaimTimeline(p: Props) {
+  const claim = { handlingEffective: p.handlingEffective, closed: p.claimClosed };
+  const { items, hiddenCount, pendingCount } = buildTimeline(p.emails, p.events, { now: p.now, claim });
+  const outboundRecipients = p.emails.filter((e) => e.direction === "outbound").flatMap((e) => e.to_addrs);
+  const ctx = { claimInsurerLabel: p.insurerLabel, outboundRecipients };
+  const canAct = !!p.handlingEffective && !p.claimClosed;
+
+  const actions = (e: EmailRow) =>
+    p.handlingEffective ? (
+      <EmailActions
+        claimId={p.claimId}
+        email={{ id: e.id, body: e.text_body, attachments: e.attachments.map(({ id, filename }) => ({ id, filename })) }}
+        effective={p.handlingEffective}
+        demandAmount={p.demandAmount}
+        paidSoFar={p.paidSoFar}
+      />
+    ) : null;
+
+  const render = (item: TimelineItem, key: string) => {
+    if (item.kind === "gap") {
+      return (
+        <p key={key} className={`text-center text-xs ${item.waiting ? "font-medium text-amber-700" : "text-muted"}`}>
+          — {item.waiting ? C.waitingDays(item.days) : C.gapDays(item.days)} —
+        </p>
+      );
+    }
+    if (item.kind === "status") {
+      const label =
+        item.to === "sent" ? (p.insurerLabel ? C.sentTo(p.insurerLabel) : C.sentToInsurer) : HANDLING_LABEL[item.to];
+      return (
+        <div key={key} className="text-center text-xs text-muted">
+          <span className="rounded-full bg-canvas px-2.5 py-0.5 ring-1 ring-inset ring-line">{label}</span>
+          <span className="ms-1.5">{emailTime(item.at, p.now)}</span>
+          {item.note && <p className="mt-1 whitespace-pre-wrap" dir="auto">{item.note}</p>}
+        </div>
+      );
+    }
+    return <div key={key}>{bubble(item)}</div>;
+  };
+
+  function bubble(item: Extract<TimelineItem, { kind: "email" }>) {
+    const e = item.email;
+    const time = emailTime(e.received_at, p.now);
+
+    if (e.direction === "outbound") {
+      const to = e.to_addrs[0] ?? "";
+      const label = insurerLabelForDomain(to) ?? p.insurerLabel ?? to;
+      return (
+        <div className="me-10 rounded-2xl rounded-ee-sm border border-brand/20 bg-brand-soft p-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <span className="text-sm font-medium text-ink">{C.sentTo(label)}</span>
+            <span className="text-xs text-muted">{time}</span>
+          </div>
+          {e.delivery_failed && (
+            <span className="mt-1 inline-block rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-800">
+              {C.deliveryFailed}
+            </span>
+          )}
+          <p className="mt-1 truncate text-xs text-muted" dir="auto">{e.subject || C.noSubject}</p>
+          {e.attachments.length > 0 && <p className="text-xs text-muted">{C.attachmentsCount(e.attachments.length)}</p>}
+          {e.text_body?.trim() && (
+            <details className="mt-1">
+              <summary className="cursor-pointer text-xs font-medium text-brand">{C.showSent}</summary>
+              <p className="mt-2 whitespace-pre-wrap break-words text-sm text-ink/80" dir="auto">{e.text_body}</p>
+            </details>
+          )}
+        </div>
+      );
+    }
+
+    const from = senderLabel(e.from_addr, ctx);
+    const { own, quoted } = splitQuoted(e.text_body);
+    const unassign = canUnassign(e) ? <UnassignEmail emailId={e.id} /> : null;
+
+    if (item.auto) {
+      return (
+        <div className="ms-10 rounded-2xl rounded-es-sm border border-line bg-white/60 px-3 py-2">
+          <details>
+            <summary className="cursor-pointer list-none text-xs text-muted marker:content-none">
+              {from} · {C.autoReply} · {time}
+            </summary>
+            {own && <p className="mt-2 whitespace-pre-wrap break-words text-xs text-muted" dir="auto">{own}</p>}
+          </details>
+          {(canAct || unassign) && (
+            <div className="mt-2 space-y-2">
+              {canAct && (
+                <TimelineExpand label={C.autoUpdateAnyway} align="start">
+                  {actions(e)}
+                </TimelineExpand>
+              )}
+              {unassign}
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    const handledNote =
+      e.handled_as && !item.pending
+        ? e.handled_as === HANDLED_NONE
+          ? C.handledNone
+          : `${C.handledAs} ${isHandlingStatus(e.handled_as) ? HANDLING_LABEL[e.handled_as] : e.handled_as}`
+        : null;
+
+    return (
+      <div
+        className={`ms-10 rounded-2xl rounded-es-sm p-3 ${
+          item.pending ? "border-2 border-amber-400 bg-amber-50" : "border border-line bg-white"
+        }`}
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <span className="flex flex-wrap items-center gap-2">
+            <bdi className="text-sm font-medium text-ink">{from}</bdi>
+            {item.pending && (
+              <span className="rounded bg-amber-200 px-1.5 py-0.5 text-xs font-semibold text-amber-900">{C.pendingBadge}</span>
+            )}
+          </span>
+          <span className="text-xs text-muted">{time}</span>
+        </div>
+        {e.subject && <p className="truncate text-xs text-muted" dir="auto">{e.subject}</p>}
+        {own ? (
+          <p className="mt-2 whitespace-pre-wrap break-words text-sm text-ink" dir="auto">{own}</p>
+        ) : (
+          <p className="mt-2 text-sm text-muted">{C.noBody}</p>
+        )}
+        {quoted && (
+          <details className="mt-1">
+            <summary className="cursor-pointer text-xs font-medium text-brand">{C.showQuoted}</summary>
+            <p className="mt-2 whitespace-pre-wrap break-words text-xs text-muted" dir="auto">{quoted}</p>
+          </details>
+        )}
+        {e.attachments_dropped && (
+          <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+            {C.attachmentsDropped}
+          </p>
+        )}
+        {e.attachments.length > 0 && (
+          <ul className="mt-2 flex flex-wrap gap-2">
+            {e.attachments.map((a) => (
+              <li key={a.id}>
+                {a.url ? (
+                  <a
+                    href={a.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex max-w-full items-center gap-1 rounded-lg border border-line bg-canvas px-2.5 py-1 text-xs text-ink hover:border-brand hover:text-brand"
+                  >
+                    <span aria-hidden="true">📎</span>
+                    <span className="truncate" dir="auto">{a.filename || "file"}</span>
+                  </a>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-1 text-xs text-muted">
+                    <span dir="auto">{a.filename || "file"}</span> · {C.linkUnavailable}
+                  </span>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {(item.pending || handledNote || unassign) && (
+          <div className="mt-3 space-y-2 border-t border-line pt-3">
+            {item.pending && actions(e)}
+            {handledNote && <p className="text-xs text-muted">{handledNote}</p>}
+            {unassign}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  const hidden = items.slice(0, hiddenCount);
+  const visible = items.slice(hiddenCount);
+  const hiddenEntries = hidden.filter((i) => i.kind !== "gap").length;
+
+  return (
+    <section id="correspondence" className="scroll-mt-4">
+      <h2 className="mb-3 text-lg font-semibold text-zinc-900">
+        {p.insurerLabel ? C.timelineWith(p.insurerLabel) : C.correspondenceTitle}
+        <span className="mr-1 text-sm font-normal text-zinc-400">({p.emails.length})</span>
+        {pendingCount > 0 && (
+          <span className="mr-2 text-sm font-medium text-amber-700">· {C.pendingCount(pendingCount)}</span>
+        )}
+      </h2>
+      <div className="space-y-3">
+        {hidden.length > 0 && (
+          <TimelineExpand label={C.showEarlier(hiddenEntries)}>
+            <div className="space-y-3">{hidden.map((it, i) => render(it, `h${i}`))}</div>
+          </TimelineExpand>
+        )}
+        {visible.map((it, i) => render(it, `v${i}`))}
+      </div>
+    </section>
+  );
+}
