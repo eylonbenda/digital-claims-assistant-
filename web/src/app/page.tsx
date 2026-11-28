@@ -292,6 +292,15 @@ export default function Home() {
               עונים אישית · <span dir="ltr">052-448-8867</span>
             </p>
           </div>
+          <a
+            href="#video"
+            className="mt-5 inline-flex items-center gap-2 text-sm font-semibold text-brand hover:underline"
+          >
+            <svg viewBox="0 0 24 24" fill="currentColor" className="size-4" aria-hidden>
+              <path d="M8 5.5v13l11-6.5z" />
+            </svg>
+            צפו בסרטון — פחות מדקה
+          </a>
         </div>
         <BeforeAfter />
       </section>
@@ -307,6 +316,29 @@ export default function Home() {
               <li key={name}>{name}</li>
             ))}
           </ul>
+        </div>
+      </section>
+
+      {/* promo video — the live-footage cut from training/promo (garage audience, 16:9) */}
+      <section id="video" className="scroll-mt-20 mx-auto w-full max-w-5xl px-5 pt-20 md:px-8">
+        <h2
+          className="text-center text-3xl font-bold tracking-tight md:text-4xl"
+          style={serif}
+        >
+          ככה זה נראה, מהוואטסאפ ועד התשלום
+        </h2>
+        <div className="mt-8 overflow-hidden rounded-2xl border border-line bg-ink shadow-[0_30px_60px_-34px_rgba(24,36,56,.45)]">
+          <video
+            src="/landing/promo.mp4"
+            poster="/landing/promo-poster.jpg"
+            controls
+            playsInline
+            preload="none"
+            width={1920}
+            height={1080}
+            className="aspect-video w-full"
+            aria-label="סרטון היכרות עם OpenTik"
+          />
         </div>
       </section>
 
