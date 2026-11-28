@@ -12,9 +12,12 @@ export const HANDLED_AUTO = "auto";
 type MailLike = { direction: "outbound" | "inbound"; handled_as?: string | null; match_method?: MatchMethod | null };
 
 // An auto-reply (stored as HANDLED_AUTO), or an insurer auto-ack filed by timing.
-// The second covers acks stored before ingest learned to mark them.
+// The second covers acks stored before ingest learned to mark them, unless the
+// clerk set a status from it: then it is a decided email like any other.
 export function isAutoEmail(email: MailLike): boolean {
-  return email.direction === "inbound" && (email.handled_as === HANDLED_AUTO || email.match_method === "auto_ack");
+  if (email.direction !== "inbound") return false;
+  if (email.handled_as === HANDLED_AUTO) return true;
+  return email.match_method === "auto_ack" && (!email.handled_as || email.handled_as === HANDLED_NONE);
 }
 
 export type PendingClaim = { handlingEffective: HandlingStatus | null; closed: boolean };

@@ -49,7 +49,7 @@ The visual direction was chosen from three mockups (cards / chat-style timeline 
 
 An inbound email is **automatic** when either:
 - it was filed by `matchAck` (`match_method = 'auto_ack'`), or
-- at ingest its headers carry an RFC 3834 / common auto-reply marker: `Auto-Submitted` with any value other than `no`, `X-Autoreply`, `X-Autorespond`, or `Precedence: auto_reply`. (Header names are already lower-cased by `provider.ts`.)
+- at ingest its headers carry an RFC 3834 / common auto-reply marker: `Auto-Submitted: auto-replied` (**not** `auto-generated` — an insurer portal’s system notice such as "נדרשים מסמכים" carries it and must stay pending; amended after final review), `X-Autoreply`, `X-Autorespond`, or `Precedence: auto_reply`. (Header names are already lower-cased by `provider.ts`.)
 
 New pure `isAutoReply(headers)` in `lib/email/classify.ts`. In `ingestInbound`, when the email is automatic, insert it with `handled_at = now`, `handled_as = 'auto'` (both columns exist since migration 015; `handled_as` is unconstrained text). Export `HANDLED_AUTO = "auto"` next to `HANDLED_NONE` in `lib/email/pending.ts`.
 

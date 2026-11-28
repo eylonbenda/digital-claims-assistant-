@@ -273,7 +273,6 @@ describe("planForward", () => {
 describe("isAutoReply", () => {
   it("reads RFC 3834 Auto-Submitted, except an explicit \"no\"", () => {
     expect(isAutoReply({ "auto-submitted": "auto-replied" })).toBe(true);
-    expect(isAutoReply({ "auto-submitted": "auto-generated" })).toBe(true);
     expect(isAutoReply({ "auto-submitted": " No " })).toBe(false);
   });
 
@@ -286,5 +285,12 @@ describe("isAutoReply", () => {
   it("is false for ordinary mail", () => {
     expect(isAutoReply({ precedence: "bulk" })).toBe(false);
     expect(isAutoReply({})).toBe(false);
+  });
+});
+
+describe("isAutoReply — review fix", () => {
+  it("auto-generated system mail (e.g. a portal notice asking for documents) is not an auto-reply", () => {
+    expect(isAutoReply({ "auto-submitted": "auto-generated" })).toBe(false);
+    expect(isAutoReply({ "auto-submitted": "auto-replied; owner-email=x" })).toBe(true);
   });
 });

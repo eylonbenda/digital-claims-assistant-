@@ -82,7 +82,7 @@ describe("buildTimeline", () => {
 
   it("collapses a long history to the last 6 entries, never starting on a gap", () => {
     // 10 emails, 4 days apart, oldest first after sorting → gaps between all of them.
-    const emails = Array.from({ length: 10 }, (_, i) => mail({ received_at: day(40 - i * 4) }));
+    const emails = Array.from({ length: 10 }, (_, i) => mail({ received_at: day(40 - i * 4), handled_at: day(1), handled_as: "none" }));
     const r = buildTimeline(emails, [], { now: NOW, claim: sent });
     const visible = r.items.slice(r.hiddenCount);
     expect(visible[0].kind).toBe("email");
@@ -98,5 +98,14 @@ describe("buildTimeline", () => {
   it("skips a status event with an unknown target", () => {
     const { items } = buildTimeline([], [ev("handling_changed", day(1), { to: "bogus" })], { now: NOW, claim: sent });
     expect(items).toEqual([]);
+  });
+
+  it("never collapses a pending email out of view", () => {
+    const pending = mail({ received_at: day(40) });
+    const later = Array.from({ length: 9 }, (_, i) => outbound(day(30 - i)));
+    const r = buildTimeline([pending, ...later], [], { now: NOW, claim: sent });
+    const visible = r.items.slice(r.hiddenCount);
+    expect(visible.some((i) => i.kind === "email" && i.pending)).toBe(true);
+    expect(visible[0].kind).toBe("email");
   });
 });

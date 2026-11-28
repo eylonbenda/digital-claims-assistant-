@@ -4,21 +4,36 @@ import { INSURER_DIRECTORY } from "@/lib/submission/directory";
 import { addressOf } from "./classify";
 
 // Lines that open quoted reply history. Anchored to the start of a line, so a
-// "From:" inside a sentence is never a cut point.
-const QUOTE_START: RegExp[] = [
-  /^(From|מאת):\s/,
+// "From:" inside a sentence is never a cut point. A false cut hides the insurer's
+// actual request, so every marker is narrow: under-folding just shows more text.
+const ALWAYS_QUOTE: RegExp[] = [
   /^-{2,}\s*Original Message\s*-{2,}/i,
-  /^_{10,}\s*$/,
-  /^On .+ wrote:\s*$/,
-  /^בתאריך .+ כתב\/ה:\s*$/,
-  /^>/,
+  /^_{10,}$/,
+  /^On .+ wrote:$/,
+  // Hebrew Gmail: "בתאריך …, <שם> <addr>:" or "… כתב/ה:".
+  /^בתאריך .+(כתב\/ה|<[^<>\s]+@[^<>\s]+>):$/,
 ];
+// "מאת:" also opens a formal Hebrew letter (לכבוד / מאת / הנדון): it starts a quote
+// only as part of a mail header block, with another header field right below it.
+const HEADER_FROM = /^(From|מאת):\s/;
+const HEADER_FIELD = /^(Sent|Date|To|Cc|Subject|נשלח|תאריך|אל|עותק|נושא):/;
+// Bidi control marks Hebrew mail clients put around attribution lines.
+const BIDI = /[‎‏‪-‮⁦-⁩]/g;
+
+function quoteStartsAt(lines: string[], i: number): boolean {
+  const l = lines[i];
+  if (ALWAYS_QUOTE.some((re) => re.test(l))) return true;
+  if (HEADER_FROM.test(l)) return lines.slice(i + 1, i + 5).some((n) => HEADER_FIELD.test(n));
+  // A run of quoted lines, not a lone "> 5,000" inside their own text.
+  return l.startsWith(">") && (lines[i + 1] ?? "").startsWith(">");
+}
 
 /** The sender's own text, and the quoted history below it (null when there is none). */
 export function splitQuoted(body: string | null): { own: string; quoted: string | null } {
   if (!body) return { own: "", quoted: null };
   const lines = body.split(/\r?\n/);
-  const at = lines.findIndex((l) => QUOTE_START.some((re) => re.test(l.trim())));
+  const clean = lines.map((l) => l.replace(BIDI, "").trim());
+  const at = clean.findIndex((_, i) => quoteStartsAt(clean, i));
   if (at <= 0) return { own: body, quoted: null };
   const own = lines.slice(0, at).join("\n").trim();
   // Nothing of their own above the quote (a bare forward): show it all, never an empty bubble.

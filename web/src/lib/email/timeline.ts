@@ -50,7 +50,12 @@ export function buildTimeline(
   // Stable: on a tie an email stays ahead of the status it caused.
   entries.sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 
-  const firstKept = !opts.expandAll && entries.length > COLLAPSE_OVER ? entries.length - KEEP_LAST : 0;
+  // Collapse, but never past an email still waiting for the clerk.
+  const firstPending = entries.findIndex((e) => e.kind === "email" && e.pending);
+  const firstKept =
+    !opts.expandAll && entries.length > COLLAPSE_OVER
+      ? Math.min(entries.length - KEEP_LAST, firstPending === -1 ? Infinity : firstPending)
+      : 0;
   const items: TimelineItem[] = [];
   let hiddenCount = 0;
   entries.forEach((entry, i) => {

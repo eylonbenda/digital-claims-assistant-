@@ -84,3 +84,28 @@ describe("displaySubject", () => {
     expect(displaySubject("")).toBe("");
   });
 });
+
+describe("splitQuoted — review fixes", () => {
+  it("does not cut at a formal letter header (לכבוד / מאת / הנדון)", () => {
+    const body = ["לכבוד: מוסך הדר", "מאת: מחלקת תביעות רכוש", "הנדון: תביעה 12-345-67", "", "נבקש להשלים צילום רישיון נהיגה."].join("\n");
+    expect(splitQuoted(body)).toEqual({ own: body, quoted: null });
+  });
+
+  it("still cuts at an Outlook header block in Hebrew", () => {
+    const r = splitQuoted(["נבקש רישיון.", "", "מאת: OpenTik <x@y.co.il>", "נשלח: יום ב", "אל: tviot@clal-ins.co.il", "נושא: תביעה"].join("\n"));
+    expect(r.own).toBe("נבקש רישיון.");
+    expect(r.quoted?.startsWith("מאת:")).toBe(true);
+  });
+
+  it("a single > line inside the insurer's own text is not a quote", () => {
+    const body = ["סכום הנזק:", "> 5,000 ש\"ח לפי שמאי", "נבקש חשבונית."].join("\n");
+    expect(splitQuoted(body)).toEqual({ own: body, quoted: null });
+  });
+
+  it("matches an attribution line that starts with bidi control marks", () => {
+    const r = splitQuoted(
+      ["נבקש רישיון.", "", "‫בתאריך יום ב׳, 3 בנוב׳ 2026 ב-10:00 מאת OpenTik <x@in.opentik.co.il>:‬", "> שלום"].join("\n"),
+    );
+    expect(r.own).toBe("נבקש רישיון.");
+  });
+});

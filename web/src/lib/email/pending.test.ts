@@ -91,3 +91,10 @@ describe("isAutoEmail", () => {
     expect(canUnassign({ direction: "inbound", handled_as: HANDLED_AUTO })).toBe(true);
   });
 });
+
+describe("isAutoEmail — review fix", () => {
+  test("an auto-ack the clerk set a status from is a decided email, not an automatic one", () => {
+    expect(isAutoEmail({ direction: "inbound", handled_as: "docs_requested", match_method: "auto_ack" })).toBe(false);
+    expect(isAutoEmail({ direction: "inbound", handled_as: "none", match_method: "auto_ack" })).toBe(true);
+  });
+});

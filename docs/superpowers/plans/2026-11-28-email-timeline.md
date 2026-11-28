@@ -15,7 +15,7 @@
 - **No migration.** Use only columns from migrations 013 and 015 (`handled_at`, `handled_as` text, `match_method`).
 - `HANDLED_AUTO = "auto"` is the `handled_as` value for automatic replies.
 - An inbound email is automatic iff `handled_as === "auto"` OR `match_method === "auto_ack"`.
-- Auto-reply headers (lower-cased names): `auto-submitted` with any value other than `no` (case-insensitive, trimmed), `x-autoreply`, `x-autorespond`, `precedence: auto_reply`.
+- Auto-reply headers (lower-cased names): `auto-submitted: auto-replied` only (amended after final review: not `auto-generated`), `x-autoreply`, `x-autorespond`, `precedence: auto_reply`.
 - **No body/subject keyword detection** of acknowledgements.
 - Gap threshold: `GAP_DAYS = 3` calendar days. Collapse when there are more than `COLLAPSE_OVER = 8` items, keeping the last `KEEP_LAST = 6`.
 - Email bodies are plain text, rendered as text only (`whitespace-pre-wrap`, `dir="auto"`), never as markup.
