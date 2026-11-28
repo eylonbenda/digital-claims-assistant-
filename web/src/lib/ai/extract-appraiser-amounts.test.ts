@@ -5,9 +5,9 @@ const BYTES = new Uint8Array([1, 2, 3, 4]);
 const answer = (o: Record<string, unknown>) =>
   JSON.stringify({
     repair_before_vat: 0, repair_incl_vat: 0, diminished_value: 0, fee_before_vat: 0, fee_incl_vat: 0,
-    confident: true, ...o,
+    contains_fee_invoice: false, confident: true, ...o,
   });
-const NO_FEE = { assessor_fee: null, assessor_fee_verified: false };
+const NO_FEE = { assessor_fee: null, assessor_fee_verified: false, fee_invoice_included: false };
 
 function fake(create: (...args: unknown[]) => unknown) {
   const fn = vi.fn(create);
@@ -67,7 +67,14 @@ describe("parseAppraiserAmounts", () => {
       })),
     ).toEqual({
       repair: 7370, diminished_value: 1200, verified: true, assessor_fee: 900, assessor_fee_verified: true,
+      fee_invoice_included: false,
     });
+  });
+
+  it("passes on whether the fee invoice itself is in the file", () => {
+    const r = parseAppraiserAmounts(answer({ repair_before_vat: 7370, fee_before_vat: 900, contains_fee_invoice: true }));
+    expect(r?.fee_invoice_included).toBe(true);
+    expect(parseAppraiserAmounts(answer({ repair_before_vat: 7370, contains_fee_invoice: "yes" }))?.fee_invoice_included).toBe(false);
   });
 
   it("checks the fee on its own: a fee line with no VAT-inclusive total is unverified", () => {
@@ -80,6 +87,7 @@ describe("parseAppraiserAmounts", () => {
   it("returns a lone fee, and nothing for an impossible one", () => {
     expect(parseAppraiserAmounts(answer({ fee_before_vat: 900, fee_incl_vat: 1062 }))).toEqual({
       repair: null, diminished_value: null, verified: false, assessor_fee: 900, assessor_fee_verified: true,
+      fee_invoice_included: false,
     });
     expect(parseAppraiserAmounts(answer({ repair_before_vat: 7370, fee_before_vat: -1 }))).toBeNull();
   });
