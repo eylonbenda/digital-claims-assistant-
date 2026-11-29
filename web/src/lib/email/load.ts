@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServiceClient } from "@/lib/supabase/service";
 import { isMissingTableError } from "@/lib/schema-version";
 import { emailConfig } from "./config";
+import { FORWARD_STATUSES, type ForwardStatus } from "./forward";
 import type { EmailKind, MatchMethod } from "./types";
 
 const BUCKET = "claim-docs";
@@ -24,13 +25,15 @@ export type EmailRow = {
   // What the clerk decided about an inbound email (migration 015). Null = not yet.
   handled_at: string | null;
   handled_as: string | null;
+  // What happened to the business-mailbox copy (migration 017). Null = unknown.
+  forward_status: ForwardStatus | null;
   attachments: { id: string; filename: string; url: string | null }[];
 };
 
 const SELECT =
   "id, kind, direction, delivery_failed, from_addr, to_addrs, subject, text_body, received_at, attachments_dropped, match_method, claim_email_attachments(id, filename, storage_path)";
 
-type Raw = Omit<EmailRow, "attachments" | "handled_at" | "handled_as"> & {
+type Raw = Omit<EmailRow, "attachments" | "handled_at" | "handled_as" | "forward_status"> & {
   claim_email_attachments: { id: string; filename: string; storage_path: string }[] | null;
 };
 
@@ -49,6 +52,7 @@ async function withLinks(rows: Raw[]): Promise<EmailRow[]> {
     ...row,
     handled_at: null,
     handled_as: null,
+    forward_status: null,
     attachments: (claim_email_attachments ?? []).map((a) => ({
       id: a.id,
       filename: a.filename,
@@ -64,6 +68,23 @@ function failed(what: string, error: { code?: string | null; message: string }):
   return null;
 }
 
+// Read apart from the rows on purpose, like the handled state: before migration 017
+// this query fails, and the mail must still render — just without a copy status.
+async function withForwardStatus(supabase: SupabaseClient, rows: EmailRow[]): Promise<EmailRow[]> {
+  const ids = rows.filter((r) => r.direction === "inbound").map((r) => r.id);
+  if (!ids.length) return rows;
+  const { data, error } = await supabase.from("claim_emails").select("id, forward_status").in("id", ids);
+  if (error) {
+    console.error(`email forward-status read failed (${error.message}) — check that migration 017_claim_email_forward.sql has been applied`);
+    return rows;
+  }
+  const by = new Map((data ?? []).map((d) => [d.id as string, d.forward_status as string | null]));
+  return rows.map((r) => {
+    const s = by.get(r.id);
+    return { ...r, forward_status: s && (FORWARD_STATUSES as readonly string[]).includes(s) ? (s as ForwardStatus) : null };
+  });
+}
+
 /** Inbound mail not filed on a claim yet, newest first. Null when it cannot be read. */
 export async function loadUnmatched(supabase: SupabaseClient): Promise<EmailRow[] | null> {
   const { data, error } = await supabase
@@ -74,7 +95,7 @@ export async function loadUnmatched(supabase: SupabaseClient): Promise<EmailRow[
     .order("received_at", { ascending: false })
     .limit(100);
   if (error) return failed("inbox", error);
-  return withLinks((data ?? []) as unknown as Raw[]);
+  return withForwardStatus(supabase, await withLinks((data ?? []) as unknown as Raw[]));
 }
 
 /** Everything sent and received on one claim, newest first. Null when it cannot be read. */
@@ -96,14 +117,14 @@ export async function loadClaimEmails(supabase: SupabaseClient, claimId: string)
     .eq("claim_id", claimId);
   if (handledErr) {
     console.error(`email handled-state read failed (${handledErr.message}) — check that migration 015_claim_email_handled.sql has been applied`);
-    return rows.map((r) => ({ ...r, handled_at: r.received_at }));
+    return withForwardStatus(supabase, rows.map((r) => ({ ...r, handled_at: r.received_at })));
   }
   const by = new Map((handled ?? []).map((h) => [h.id as string, h]));
-  return rows.map((r) => ({
+  return withForwardStatus(supabase, rows.map((r) => ({
     ...r,
     handled_at: (by.get(r.id)?.handled_at as string | null | undefined) ?? null,
     handled_as: (by.get(r.id)?.handled_as as string | null | undefined) ?? null,
-  }));
+  })));
 }
 
 export type EmailFeature = {
