@@ -4,6 +4,10 @@ import type { InboundEmail } from "./types";
 
 export type ForwardPlan = { to: string; from: string; subject: string; text: string };
 
+// What happened to the business-mailbox copy of one inbound message (migration 017).
+export type ForwardStatus = "sent" | "already_has_it" | "no_mailbox" | "failed";
+export const FORWARD_STATUSES: readonly ForwardStatus[] = ["sent", "already_has_it", "no_mailbox", "failed"];
+
 // The copy is skipped when the business already has the message: it wrote it, or
 // the sender addressed its mailbox directly (an insurer's "reply all").
 export function alreadyHasIt(
