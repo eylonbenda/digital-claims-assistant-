@@ -2,6 +2,7 @@ import type { Brief, BriefItem } from "@/lib/brief/brief";
 import type { DoItem, OutboundQueue, SendItem } from "@/lib/outbound/queue";
 import { TRACK_LABEL, alsoLine, doActionLine, handlingLine, pendingClientLine, sendActionLine, unclassifiedLine, waitingLine, CLOSED_LINE, type DraftLite } from "./copy";
 import { claimStage, type Stage } from "./stage";
+import { INSURER_EMAIL_LINE } from "@/lib/cockpit/copy";
 
 const DAY_MS = 86_400_000;
 const FRESH_MS = DAY_MS;
@@ -126,6 +127,9 @@ export function composeDashboard(input: {
 
     let action_line: string;
     let also: DoItem | null = null;
+    // A waiting email that loses the primary slot to a client message rides as the
+    // "also" line, so the row never hides it (the claim page ranks it the same way).
+    let alsoEmail = false;
     if (closed) {
       action_line = c.handling_effective
         ? handlingLine(c.handling_effective, c.handling_insurer_label ?? null, c.handling_days ?? 0)
@@ -135,6 +139,11 @@ export function composeDashboard(input: {
         { taskKey: send.task_key, docLabels: send.doc_labels, lastSentAt: send.last_sent_at },
         now,
       );
+      if (pendingEmail) alsoEmail = true;
+      else also = dos[0] ?? null;
+    } else if (pendingEmail) {
+      // The insurer's answer outranks every post-send line, as in deriveCockpit.
+      action_line = INSURER_EMAIL_LINE;
       also = dos[0] ?? null;
     } else if (dos.length > 0) {
       action_line = dos[0].escalation ? dos[0].title : doActionLine(dos[0].title, dos[0].overdue_days);
@@ -173,7 +182,13 @@ export function composeDashboard(input: {
       // of the day. `ai` is per item, so a claim the AI skipped in an otherwise
       // successful run correctly loses the badge too.
       ai_line: b?.ai && b.reason ? `🤖 ${b.reason}` : null,
-      also_line: !closed && also ? alsoLine(also.title, also.overdue_days) : null,
+      also_line: closed
+        ? null
+        : alsoEmail
+          ? `וגם: ${INSURER_EMAIL_LINE}`
+          : also
+            ? alsoLine(also.title, also.overdue_days)
+            : null,
       send: closed ? null : send,
       overdue_days: closed ? 0 : Math.max(send?.overdue_days ?? 0, dos[0]?.overdue_days ?? 0),
       stage, closed, phone: c.phone, urgent: c.urgent,

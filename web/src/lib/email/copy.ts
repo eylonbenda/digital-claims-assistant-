@@ -45,6 +45,8 @@ export const EMAIL_COPY = {
   gapDays: (d: number) => `${d} ימים`,
   waitingDays: (d: number) => `ממתינים ${d} ימים לתשובה`,
   attachmentsCount: (n: number) => (n === 1 ? "קובץ מצורף אחד" : `${n} קבצים מצורפים`),
+  showFooter: "הצגת הערת הסודיות",
+  inlineImages: (n: number) => (n === 1 ? "תמונה מגוף המייל (לוגו / חתימה)" : `${n} תמונות מגוף המייל (לוגו / חתימה)`),
   showSent: "הצגת המייל שנשלח",
 
   sendButton: "שליחה למבטחת",

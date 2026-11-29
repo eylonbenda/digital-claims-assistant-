@@ -1,10 +1,11 @@
 import { EMAIL_COPY as C, emailTime } from "@/lib/email/copy";
-import { displaySubject, insurerLabelForDomain, senderLabel, splitQuoted } from "@/lib/email/display";
+import { displaySubject, insurerLabelForDomain, senderLabel, splitFooter, splitQuoted } from "@/lib/email/display";
 import type { EmailRow } from "@/lib/email/load";
 import { HANDLED_NONE, canUnassign } from "@/lib/email/pending";
 import { buildTimeline, type TimelineEvent, type TimelineItem } from "@/lib/email/timeline";
 import { HANDLING_LABEL } from "@/lib/handling/copy";
 import { isHandlingStatus, type HandlingStatus } from "@/lib/handling/types";
+import { EmailAttachments } from "../inbox/EmailAttachments";
 import EmailActions from "./EmailActions";
 import TimelineExpand from "./TimelineExpand";
 import UnassignEmail from "./UnassignEmail";
@@ -95,7 +96,8 @@ export default function ClaimTimeline(p: Props) {
     }
 
     const from = senderLabel(e.from_addr, ctx);
-    const { own, quoted } = splitQuoted(e.text_body);
+    const { own: message, quoted } = splitQuoted(e.text_body);
+    const { own, footer } = splitFooter(message);
     const unassign = canUnassign(e) ? <UnassignEmail emailId={e.id} /> : null;
 
     if (item.auto) {
@@ -149,6 +151,12 @@ export default function ClaimTimeline(p: Props) {
         ) : (
           <p className="mt-2 text-sm text-muted">{C.noBody}</p>
         )}
+        {footer && (
+          <details className="mt-1">
+            <summary className="cursor-pointer text-xs text-muted">{C.showFooter}</summary>
+            <p className="mt-2 whitespace-pre-wrap break-words text-xs text-muted" dir="auto">{footer}</p>
+          </details>
+        )}
         {quoted && (
           <details className="mt-1">
             <summary className="cursor-pointer text-xs font-medium text-brand">{C.showQuoted}</summary>
@@ -160,29 +168,7 @@ export default function ClaimTimeline(p: Props) {
             {C.attachmentsDropped}
           </p>
         )}
-        {e.attachments.length > 0 && (
-          <ul className="mt-2 flex flex-wrap gap-2">
-            {e.attachments.map((a) => (
-              <li key={a.id}>
-                {a.url ? (
-                  <a
-                    href={a.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex max-w-full items-center gap-1 rounded-lg border border-line bg-canvas px-2.5 py-1 text-xs text-ink hover:border-brand hover:text-brand"
-                  >
-                    <span aria-hidden="true">📎</span>
-                    <span className="truncate" dir="auto">{a.filename || "file"}</span>
-                  </a>
-                ) : (
-                  <span className="inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-1 text-xs text-muted">
-                    <span dir="auto">{a.filename || "file"}</span> · {C.linkUnavailable}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
+        <EmailAttachments attachments={e.attachments} body={e.text_body} />
         {(item.pending || handledNote || unassign) && (
           <div className="mt-3 space-y-2 border-t border-line pt-3">
             {item.pending && actions(e)}
