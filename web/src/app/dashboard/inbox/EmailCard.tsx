@@ -2,6 +2,7 @@ import { EMAIL_COPY as C, emailTime } from "@/lib/email/copy";
 import { displaySubject, senderLabel, splitFooter, splitQuoted } from "@/lib/email/display";
 import { EmailAttachments } from "./EmailAttachments";
 import type { EmailRow } from "@/lib/email/load";
+import { ForwardNote } from "./ForwardNote";
 
 // One stored message. The body is third-party text: rendered as plain text only,
 // never as markup. `children` is the row's action (the inbox adds "assign").
@@ -49,6 +50,7 @@ export default function EmailCard({
           {!outbound && (
             <div className="truncate text-xs text-muted" dir="auto">{displaySubject(email.subject) || C.noSubject}</div>
           )}
+          {!outbound && <ForwardNote status={email.forward_status} />}
         </div>
         <span className="shrink-0 text-xs text-muted">{emailTime(email.received_at, now)}</span>
       </div>

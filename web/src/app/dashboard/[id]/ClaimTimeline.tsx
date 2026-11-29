@@ -6,6 +6,7 @@ import { buildTimeline, type TimelineEvent, type TimelineItem } from "@/lib/emai
 import { HANDLING_LABEL } from "@/lib/handling/copy";
 import { isHandlingStatus, type HandlingStatus } from "@/lib/handling/types";
 import { EmailAttachments } from "../inbox/EmailAttachments";
+import { ForwardNote } from "../inbox/ForwardNote";
 import EmailActions from "./EmailActions";
 import TimelineExpand from "./TimelineExpand";
 import UnassignEmail from "./UnassignEmail";
@@ -114,6 +115,7 @@ export default function ClaimTimeline(p: Props) {
             </summary>
             {own && <p className="mt-2 whitespace-pre-wrap break-words text-xs text-muted" dir="auto">{own}</p>}
           </details>
+          <ForwardNote status={e.forward_status} />
           {(canAct || unassign) && (
             <div className="mt-2">
               <TimelineExpand label={canAct ? C.autoUpdateAnyway : C.unassign} align="start">
@@ -151,6 +153,7 @@ export default function ClaimTimeline(p: Props) {
           <span className="text-xs text-muted">{time}</span>
         </div>
         {displaySubject(e.subject) && <p className="truncate text-xs text-muted" dir="auto">{displaySubject(e.subject)}</p>}
+        <ForwardNote status={e.forward_status} />
         {own ? (
           <p className="mt-2 whitespace-pre-wrap break-words text-sm text-ink" dir="auto">{own}</p>
         ) : (

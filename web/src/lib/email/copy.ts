@@ -38,6 +38,12 @@ export const EMAIL_COPY = {
   pendingBadge: "ממתין לטיפול",
   sentTo: (insurer: string) => `שלחנו ל${insurer}`,
   copyTo: "עותק ל:",
+  forward: {
+    sent: "הועתק לתיבת העסק",
+    already_has_it: "הגיע ישירות גם לתיבת העסק",
+    no_mailbox: "לא הועתק — לא הוגדרה תיבת עסק בהגדרות",
+    failed: "ההעתקה לתיבת העסק נכשלה — המייל נמצא רק כאן",
+  },
   statusPrefix: "סטטוס:",
   autoReply: "הודעה אוטומטית",
   autoUpdateAnyway: "לעדכן סטטוס בכל זאת",

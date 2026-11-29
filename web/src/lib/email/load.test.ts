@@ -8,13 +8,14 @@ const ROW = {
   attachments_dropped: false, cc_addrs: [], claim_email_attachments: [],
 };
 
-// Answers the two reads of loadClaimEmails in order: the rows, then the handled state.
-function client(handled: { data: unknown; error: { message: string } | null }): SupabaseClient {
-  const results = [{ data: [ROW], error: null }, handled];
+type Res = { data: unknown; error: { message: string } | null };
+// Answers the reads of loadClaimEmails in order: the rows, the handled state, the copy status.
+function client(handled: Res, forward: Res = { data: [], error: null }): SupabaseClient {
+  const results = [{ data: [ROW], error: null }, handled, forward];
   const chain = () => {
     const result = results.shift();
     const q: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve(result).then(ok) };
-    q.select = () => q; q.eq = () => q; q.order = () => q;
+    q.select = () => q; q.eq = () => q; q.order = () => q; q.in = () => q;
     return q;
   };
   return { from: chain } as unknown as SupabaseClient;
@@ -40,5 +41,27 @@ describe("loadClaimEmails — handled state", () => {
     expect(rows?.[0].handled_at).toBe("2026-11-20T10:00:00Z");
     expect(log).toHaveBeenCalled();
     log.mockRestore();
+  });
+});
+
+describe("loadClaimEmails — mailbox copy status", () => {
+  const ok = { data: [], error: null };
+  test("overlays what happened to the copy", async () => {
+    const rows = await loadClaimEmails(client(ok, { data: [{ id: "e1", forward_status: "failed" }], error: null }), "c1");
+    expect(rows?.[0].forward_status).toBe("failed");
+  });
+
+  test("before migration 017 the mail still renders, with no copy status", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const rows = await loadClaimEmails(client(ok, { data: null, error: { message: "column forward_status does not exist" } }), "c1");
+    expect(rows).toHaveLength(1);
+    expect(rows?.[0].forward_status).toBeNull();
+    expect(err.mock.calls[0][0]).toContain("017_claim_email_forward.sql");
+    err.mockRestore();
+  });
+
+  test("an unknown value reads as no status", async () => {
+    const rows = await loadClaimEmails(client(ok, { data: [{ id: "e1", forward_status: "weird" }], error: null }), "c1");
+    expect(rows?.[0].forward_status).toBeNull();
   });
 });

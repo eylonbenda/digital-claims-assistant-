@@ -1,9 +1,23 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FailureStore } from "./failure";
+import type { ForwardStatus } from "./forward";
 import type { EmailStore } from "./ingest";
 import type { MatchMethod } from "./types";
 
 const BUCKET = "claim-docs";
+
+/** Records the mailbox-copy outcome on a stored email. Throws on error (before 017: missing column). */
+export function supabaseForwardStore(svc: SupabaseClient) {
+  return {
+    async setForwardStatus(emailId: string, status: ForwardStatus): Promise<void> {
+      const { error } = await svc
+        .from("claim_emails")
+        .update({ forward_status: status, forward_at: new Date().toISOString() })
+        .eq("id", emailId);
+      if (error) throw error;
+    },
+  };
+}
 
 // EmailStore over Supabase, for the service client (the webhook has no user session).
 // Every error is thrown: ingest treats a throw as "try again", and a swallowed read
