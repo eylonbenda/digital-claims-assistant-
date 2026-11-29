@@ -136,6 +136,20 @@ export default async function DashboardPage() {
   const lastEmailBy = new Map<string, string>();
   for (const e of emailRows ?? []) if (!lastEmailBy.has(e.claim_id)) lastEmailBy.set(e.claim_id, e.received_at);
 
+  // Claims with an inbound email the clerk hasn't handled — "needs you" and the
+  // badge until she does. Auto-replies are stored handled; auto-acks filed before
+  // that are skipped by match_method. Best-effort: before migration 015 the query
+  // fails and no claim is flagged.
+  const { data: pendingRows } = await supabase
+    .from("claim_emails")
+    .select("claim_id, match_method")
+    .eq("direction", "inbound")
+    .is("handled_at", null)
+    .not("claim_id", "is", null);
+  const pendingEmailBy = new Set(
+    (pendingRows ?? []).filter((e) => e.match_method !== "auto_ack").map((e) => e.claim_id as string),
+  );
+
   // Third-party vehicle plates per claim (RLS-scoped) — searchable from the list.
   const { data: tpRows } = await supabase.from("third_parties").select("claim_id, plate");
   const tpPlatesBy = new Map<string, string[]>();
@@ -156,6 +170,7 @@ export default async function DashboardPage() {
       draft: c.draft as DraftLite,
       last_upload_at: lastUploadBy.get(c.id) ?? null,
       last_email_at: lastEmailBy.get(c.id) ?? null,
+      pending_email: pendingEmailBy.has(c.id),
       phone: c.client_phone, urgent: c.urgent, access_token: c.access_token,
       client_plate: (c.client_plate as string | null) ?? null,
       tp_plates: tpPlatesBy.get(c.id) ?? [],

@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { createServiceClient } from "@/lib/supabase/service";
 import { isMissingTableError } from "@/lib/schema-version";
 import { emailConfig } from "./config";
-import type { EmailKind } from "./types";
+import type { EmailKind, MatchMethod } from "./types";
 
 const BUCKET = "claim-docs";
 const SIGNED_TTL = 60 * 60; // 1h — same as the claim page's documents
@@ -19,6 +19,8 @@ export type EmailRow = {
   text_body: string | null;
   received_at: string;
   attachments_dropped: boolean;
+  // How it got onto its claim; "auto_ack" marks an insurer auto-reply (see isAutoEmail).
+  match_method: MatchMethod | null;
   // What the clerk decided about an inbound email (migration 015). Null = not yet.
   handled_at: string | null;
   handled_as: string | null;
@@ -26,7 +28,7 @@ export type EmailRow = {
 };
 
 const SELECT =
-  "id, kind, direction, delivery_failed, from_addr, to_addrs, subject, text_body, received_at, attachments_dropped, claim_email_attachments(id, filename, storage_path)";
+  "id, kind, direction, delivery_failed, from_addr, to_addrs, subject, text_body, received_at, attachments_dropped, match_method, claim_email_attachments(id, filename, storage_path)";
 
 type Raw = Omit<EmailRow, "attachments" | "handled_at" | "handled_as"> & {
   claim_email_attachments: { id: string; filename: string; storage_path: string }[] | null;

@@ -231,4 +231,17 @@ describe("ingestInbound", () => {
     // The retry is not mistaken for a duplicate.
     expect(await store.hasProviderId("prov-1")).toBe(false);
   });
+
+  it("stores an automatic reply as already handled", async () => {
+    const store = fakeStore();
+    const now = new Date("2026-11-28T09:00:00Z");
+    await ingestInbound(email({ headers: { "auto-submitted": "auto-replied" } }), store, { ...opts, now: () => now });
+    expect(store.emails[0]).toMatchObject({ handled_as: "auto", handled_at: now.toISOString() });
+  });
+
+  it("leaves an ordinary reply unhandled", async () => {
+    const store = fakeStore();
+    await ingestInbound(email(), store, opts);
+    expect(store.emails[0].handled_at).toBeUndefined();
+  });
 });

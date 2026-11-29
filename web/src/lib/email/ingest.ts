@@ -1,6 +1,7 @@
 import { INBOUND_MAX_BYTES, overBudget, storageName } from "./budget";
-import { addressOf, classifyKind, isOwnMail, parseAlias } from "./classify";
+import { addressOf, classifyKind, isAutoReply, isOwnMail, parseAlias } from "./classify";
 import { ACK_WINDOW_MS, matchAck, matchClaim, type RecentEmail } from "./match";
+import { HANDLED_AUTO } from "./pending";
 import type { EmailKind, InboundEmail, MatchMethod } from "./types";
 
 export type EmailRow = {
@@ -19,6 +20,9 @@ export type EmailRow = {
   text_body: string | null;
   match_method: MatchMethod | null;
   attachments_dropped: boolean;
+  // Set only for an automatic reply: stored already handled (migration 015 columns).
+  handled_at?: string;
+  handled_as?: string;
 };
 
 export type AttachmentRow = {
@@ -124,6 +128,9 @@ export async function ingestInbound(
     text_body: email.text,
     match_method: match?.method ?? null,
     attachments_dropped: dropped && email.attachments.length > 0,
+    ...(isAutoReply(email.headers) || match?.method === "auto_ack"
+      ? { handled_at: (opts.now?.() ?? new Date()).toISOString(), handled_as: HANDLED_AUTO }
+      : {}),
   });
   if (attachments.length) await store.insertAttachments(attachments);
 
