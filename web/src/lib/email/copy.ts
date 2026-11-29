@@ -37,6 +37,7 @@ export const EMAIL_COPY = {
   pendingCount: (n: number) => (n === 1 ? "1 ממתין לטיפול" : `${n} ממתינים לטיפול`),
   pendingBadge: "ממתין לטיפול",
   sentTo: (insurer: string) => `שלחנו ל${insurer}`,
+  copyTo: "עותק ל:",
   forward: {
     sent: "הועתק לתיבת העסק",
     already_has_it: "הגיע ישירות גם לתיבת העסק",
@@ -51,6 +52,8 @@ export const EMAIL_COPY = {
   gapDays: (d: number) => `${d} ימים`,
   waitingDays: (d: number) => `ממתינים ${d} ימים לתשובה`,
   attachmentsCount: (n: number) => (n === 1 ? "קובץ מצורף אחד" : `${n} קבצים מצורפים`),
+  showFooter: "הצגת הערת הסודיות",
+  inlineImages: (n: number) => (n === 1 ? "תמונה מגוף המייל (לוגו / חתימה)" : `${n} תמונות מגוף המייל (לוגו / חתימה)`),
   showSent: "הצגת המייל שנשלח",
 
   sendButton: "שליחה למבטחת",

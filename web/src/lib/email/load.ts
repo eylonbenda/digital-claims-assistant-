@@ -16,6 +16,7 @@ export type EmailRow = {
   delivery_failed: boolean;
   from_addr: string;
   to_addrs: string[];
+  cc_addrs: string[];
   subject: string;
   text_body: string | null;
   received_at: string;
@@ -31,7 +32,7 @@ export type EmailRow = {
 };
 
 const SELECT =
-  "id, kind, direction, delivery_failed, from_addr, to_addrs, subject, text_body, received_at, attachments_dropped, match_method, claim_email_attachments(id, filename, storage_path)";
+  "id, kind, direction, delivery_failed, from_addr, to_addrs, cc_addrs, subject, text_body, received_at, attachments_dropped, match_method, claim_email_attachments(id, filename, storage_path)";
 
 type Raw = Omit<EmailRow, "attachments" | "handled_at" | "handled_as" | "forward_status"> & {
   claim_email_attachments: { id: string; filename: string; storage_path: string }[] | null;

@@ -2,7 +2,7 @@
 // reference numbers and our alias are fake. Kept to pin splitQuoted, senderLabel
 // and displaySubject against what insurers actually send.
 import { describe, expect, it } from "vitest";
-import { displaySubject, senderLabel, splitQuoted } from "./display";
+import { displaySubject, inlineImageNames, senderLabel, splitFooter, splitQuoted } from "./display";
 
 const none = { claimInsurerLabel: null, outboundRecipients: [] };
 
@@ -96,6 +96,33 @@ describe("real insurer mail — splitQuoted", () => {
 
   it("an autoresponder's numbered list is not mistaken for a quote", () => {
     expect(splitQuoted(WESURE_AUTO)).toEqual({ own: WESURE_AUTO, quoted: null });
+  });
+});
+
+describe("real insurer mail — footer and inline images", () => {
+  it("folds שלמה's confidentiality notice and the gateway stamp, keeps the message", () => {
+    const { own, footer } = splitFooter(splitQuoted(SHLOMO_ACK).own);
+    expect(own.endsWith("שלמה ביטוח")).toBe(true);
+    expect(footer?.startsWith("הודעה זו נשלחה באמצעות")).toBe(true);
+    expect(footer).toContain("MetaDefender");
+  });
+
+  it("leaves a message with no disclaimer alone", () => {
+    expect(splitFooter(WESURE_OWN)).toEqual({ own: WESURE_OWN, footer: null });
+    expect(splitFooter(WESURE_AUTO)).toEqual({ own: WESURE_AUTO, footer: null });
+  });
+
+  it("never folds a short sentence that mentions confidentiality, nor a first paragraph", () => {
+    const short = ["שלום רב,", "", "המידע ישמר בסודיות.", "", "נא לשלוח רישיון רכב."].join("\n");
+    expect(splitFooter(short).footer).toBeNull();
+    const only = "הודעה זו והמידע הכלול בה סודיים ומיועדים לנמען בלבד. ".repeat(4).trim();
+    expect(splitFooter(only).footer).toBeNull();
+  });
+
+  it("names the inline images the body embeds", () => {
+    expect([...inlineImageNames(SHLOMO_ACK)]).toEqual(["image.png"]);
+    expect([...inlineImageNames(WESURE_REPLY)]).toEqual(["48c264ce-5062-42b8-812f-efabdbd55250"]);
+    expect(inlineImageNames(null).size).toBe(0);
   });
 });
 

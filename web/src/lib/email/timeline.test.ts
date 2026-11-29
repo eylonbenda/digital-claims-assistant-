@@ -11,7 +11,7 @@ function mail(over: Partial<EmailRow> & { received_at: string }): EmailRow {
   return {
     id: `e${++seq}`, kind: "insurer", direction: "inbound", delivery_failed: false,
     from_addr: "dana@fnx.co.il", to_addrs: ["x@in.opentik.co.il"], subject: "", text_body: "",
-    attachments_dropped: false, handled_at: null, handled_as: null, forward_status: null, match_method: "subject_id",
+    attachments_dropped: false, cc_addrs: [], handled_at: null, handled_as: null, forward_status: null, match_method: "subject_id",
     attachments: [], ...over,
   };
 }
