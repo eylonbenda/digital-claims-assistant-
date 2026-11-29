@@ -5,7 +5,7 @@ import { loadClaimEmails } from "./load";
 const ROW = {
   id: "e1", kind: "insurer", direction: "inbound", delivery_failed: false, from_addr: "a@b.co",
   to_addrs: [], subject: "s", text_body: "t", received_at: "2026-11-20T10:00:00Z",
-  attachments_dropped: false, claim_email_attachments: [],
+  attachments_dropped: false, cc_addrs: [], claim_email_attachments: [],
 };
 
 // Answers the two reads of loadClaimEmails in order: the rows, then the handled state.

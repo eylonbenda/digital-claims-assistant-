@@ -84,6 +84,11 @@ export default function ClaimTimeline(p: Props) {
             </span>
           )}
           <p className="mt-1 truncate text-xs text-muted" dir="auto">{displaySubject(e.subject) || C.noSubject}</p>
+          {e.cc_addrs.length > 0 && (
+            <p className="text-xs text-muted">
+              {C.copyTo} <bdi dir="ltr">{e.cc_addrs.join(", ")}</bdi>
+            </p>
+          )}
           {e.attachments.length > 0 && <p className="text-xs text-muted">{C.attachmentsCount(e.attachments.length)}</p>}
           {e.text_body?.trim() && (
             <details className="mt-1">
