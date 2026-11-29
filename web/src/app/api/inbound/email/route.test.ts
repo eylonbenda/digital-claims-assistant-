@@ -7,6 +7,7 @@ const sendEmail = vi.fn();
 const readDeliveryFailure = vi.fn();
 const recordDeliveryFailure = vi.fn();
 const reportError = vi.fn();
+const setForwardStatus = vi.fn();
 const serverError = vi.fn(async (...args: [string, unknown, Record<string, unknown>?]) => {
   void args;
   return Response.json({ error: "server" }, { status: 500 });
@@ -15,7 +16,9 @@ const serverError = vi.fn(async (...args: [string, unknown, Record<string, unkno
 vi.mock("@/lib/email/provider", () => ({ verifyWebhook, readInbound, sendEmail, readDeliveryFailure }));
 vi.mock("@/lib/email/failure", () => ({ recordDeliveryFailure }));
 vi.mock("@/lib/email/ingest", () => ({ ingestInbound }));
-vi.mock("@/lib/email/store", () => ({ supabaseEmailStore: () => ({}), supabaseFailureStore: () => ({}) }));
+vi.mock("@/lib/email/store", () => ({
+  supabaseEmailStore: () => ({}), supabaseFailureStore: () => ({}), supabaseForwardStore: () => ({ setForwardStatus }),
+}));
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => ({}) }));
 vi.mock("@/lib/observability/report", () => ({ serverError, reportError }));
 
@@ -43,6 +46,8 @@ describe("POST /api/inbound/email", () => {
     Object.assign(process.env, ENV);
     for (const fn of [verifyWebhook, readInbound, ingestInbound, serverError, sendEmail, recordDeliveryFailure, reportError]) fn.mockClear();
     sendEmail.mockReset();
+    setForwardStatus.mockReset();
+    setForwardStatus.mockResolvedValue(undefined);
     sendEmail.mockResolvedValue({ providerId: "fwd-1" });
     readDeliveryFailure.mockReset();
     readDeliveryFailure.mockReturnValue(null);
@@ -106,18 +111,20 @@ describe("POST /api/inbound/email", () => {
     expect(copy.subject).toBe("[OpenTik] RE: תביעה");
     expect(copy.headers).toEqual({ "X-OpenTik-Forwarded": "1" });
     expect(copy.attachments.map((a: { filename: string }) => a.filename)).toEqual(["מכתב.pdf"]);
+    expect(setForwardStatus).toHaveBeenCalledWith("e1", "sent");
   });
 
   it.each([
-    ["the business has no claims mailbox", stored({ claimsMailbox: null }), inbound],
-    ["the business wrote the message", stored({ kind: "business" }), { ...inbound, from: "claims@garage.co.il" }],
-    ["the sender copied the business directly", stored(), { ...inbound, cc: ["claims@garage.co.il"] }],
-  ])("sends no copy when %s", async (_name, result, email) => {
+    ["the business has no claims mailbox", stored({ claimsMailbox: null }), inbound, "no_mailbox"],
+    ["the business wrote the message", stored({ kind: "business" }), { ...inbound, from: "claims@garage.co.il" }, "already_has_it"],
+    ["the sender copied the business directly", stored(), { ...inbound, cc: ["claims@garage.co.il"] }, "already_has_it"],
+  ])("sends no copy when %s, and records why", async (_name, result, email, status) => {
     verifyWebhook.mockReturnValue(received);
     readInbound.mockResolvedValue(email);
     ingestInbound.mockResolvedValue(result);
     expect((await post()).status).toBe(200);
     expect(sendEmail).not.toHaveBeenCalled();
+    expect(setForwardStatus).toHaveBeenCalledWith("e1", status);
   });
 
   it("forwards the text alone when the files are too large to send on", async () => {
@@ -142,6 +149,19 @@ describe("POST /api/inbound/email", () => {
     expect(res.status).toBe(200);
     expect(reportError).toHaveBeenCalledTimes(1);
     expect(reportError.mock.calls[0][2]).toEqual({ emailId: "prov-1", step: "forward" });
+    expect(setForwardStatus).toHaveBeenCalledWith("e1", "failed");
+  });
+
+  it("still answers 200 when the copy status cannot be recorded (before migration 017)", async () => {
+    verifyWebhook.mockReturnValue(received);
+    readInbound.mockResolvedValue(inbound);
+    ingestInbound.mockResolvedValue(stored());
+    setForwardStatus.mockRejectedValue({ code: "42703", message: "column forward_status does not exist" });
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect((await post()).status).toBe(200);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(err.mock.calls[0][0]).toContain("017_claim_email_forward.sql");
+    err.mockRestore();
   });
 
   it("records a bounced or failed send and never ingests the event", async () => {

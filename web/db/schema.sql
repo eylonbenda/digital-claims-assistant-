@@ -73,7 +73,7 @@ create table claims (
   business_use         boolean not null default false,
   policy_activated     boolean not null default false,
   garage_network_rider boolean not null default false,
-  no_repair            boolean not null default false,  -- migration 017: claim by estimate, car not repaired
+  no_repair            boolean not null default false,  -- migration 018: claim by estimate, car not repaired
   -- Post-send handling lifecycle (migration 011). null = not yet sent to the insurer.
   handling_status text check (
     handling_status is null or handling_status in (
@@ -207,7 +207,11 @@ create table claim_emails (
   -- migration 015: what the clerk decided about an inbound email — a handling
   -- status set from it, or 'none' (dismissed). Null = still waiting on her.
   handled_at timestamptz,
-  handled_as text
+  handled_as text,
+  -- migration 017: what happened to the copy sent to the business claims_mailbox
+  -- (sent | already_has_it | no_mailbox | failed). Null = before 017 / outbound.
+  forward_status text check (forward_status in ('sent', 'already_has_it', 'no_mailbox', 'failed')),
+  forward_at timestamptz
 );
 create index claim_emails_agent_claim_idx on claim_emails (agent_id, claim_id, received_at desc);
 create index claim_emails_message_id_idx on claim_emails (message_id);

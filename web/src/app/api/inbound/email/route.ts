@@ -3,10 +3,10 @@ import { OUTBOUND_MAX_BYTES, overBudget } from "@/lib/email/budget";
 import { FORWARD_HEADER } from "@/lib/email/classify";
 import { emailConfig, type EmailConfig } from "@/lib/email/config";
 import { recordDeliveryFailure } from "@/lib/email/failure";
-import { FILES_IN_APP_NOTE, alreadyHasIt, planForward } from "@/lib/email/forward";
+import { FILES_IN_APP_NOTE, alreadyHasIt, planForward, type ForwardStatus } from "@/lib/email/forward";
 import { ingestInbound, type IngestResult } from "@/lib/email/ingest";
 import { readDeliveryFailure, readInbound, sendEmail, verifyWebhook } from "@/lib/email/provider";
-import { supabaseEmailStore, supabaseFailureStore } from "@/lib/email/store";
+import { supabaseEmailStore, supabaseFailureStore, supabaseForwardStore } from "@/lib/email/store";
 import type { InboundEmail } from "@/lib/email/types";
 import { insurerDomains } from "@/lib/submission/directory";
 import { reportError, serverError } from "@/lib/observability/report";
@@ -20,10 +20,10 @@ async function forwardCopy(
   cfg: EmailConfig,
   email: InboundEmail,
   stored: Extract<IngestResult, { outcome: "stored" }>,
-): Promise<void> {
-  if (alreadyHasIt(email, stored.claimsMailbox)) return;
+): Promise<ForwardStatus> {
+  if (alreadyHasIt(email, stored.claimsMailbox)) return "already_has_it";
   const plan = planForward(email, stored.claimsMailbox, cfg.inboundDomain, stored.alias);
-  if (!plan) return;
+  if (!plan) return "no_mailbox";
   const tooLarge = overBudget(stored.files.map((f) => f.content.byteLength), OUTBOUND_MAX_BYTES);
   await sendEmail(cfg, {
     ...plan,
@@ -31,6 +31,7 @@ async function forwardCopy(
     headers: { [FORWARD_HEADER]: "1" },
     attachments: tooLarge ? [] : stored.files,
   });
+  return "sent";
 }
 
 export const runtime = "nodejs";
@@ -80,10 +81,22 @@ export async function POST(request: Request) {
     if (result.outcome === "stored") {
       // The message is stored. A copy that fails must not fail the request: the
       // provider would redeliver, and the retry would only be dropped as a duplicate.
+      let status: ForwardStatus;
       try {
-        await forwardCopy(cfg, email, result);
+        status = await forwardCopy(cfg, email, result);
       } catch (err) {
+        status = "failed";
         await reportError(WHERE, err, { emailId: event.data.email_id, step: "forward" });
+      }
+      // Shown on the email so a copy that never reached the clerk is not silent.
+      // Best effort: before migration 017 the column is missing, and that must
+      // not fail a message that is already stored.
+      try {
+        await supabaseForwardStore(createServiceClient()).setForwardStatus(result.emailId, status);
+      } catch (err) {
+        console.error(
+          `inbound email: forward status not recorded (${err instanceof Error ? err.message : String((err as { message?: string })?.message ?? err)}) — check that migration 017_claim_email_forward.sql has been applied`,
+        );
       }
     }
     return Response.json({ ok: true, outcome: result.outcome });
