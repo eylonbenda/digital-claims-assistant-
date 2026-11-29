@@ -41,7 +41,8 @@ import { loadQueue } from "@/lib/outbound/load";
 import { isRepairPriced, FORM_KIND } from "@/lib/forms/kinds";
 import { buildSubmission, type SubmissionSource } from "@/lib/submission/build";
 import SubmissionPanel, { type SubmissionView } from "./SubmissionPanel";
-import CorrespondencePanel from "./CorrespondencePanel";
+import ClaimTimeline from "./ClaimTimeline";
+import type { TimelineEvent } from "@/lib/email/timeline";
 import { bundledIn } from "@/lib/claims/shared-files";
 import { loadClaimEmails, loadEmailFeature } from "@/lib/email/load";
 import { isPendingEmail } from "@/lib/email/pending";
@@ -404,6 +405,22 @@ export default async function ClaimDetailPage({
   // on this claim. Both are null/empty when the feature is off or migration 013 is missing.
   const emailFeature = await loadEmailFeature(supabase, user.id);
   const claimEmails = emailFeature ? ((await loadClaimEmails(supabase, claim.id)) ?? []) : [];
+  // Status changes interleaved with the mail on the timeline. Best-effort: on a
+  // failed read the timeline shows the mail alone.
+  const { data: timelineEventRows } = claimEmails.length
+    ? await supabase
+        .from("claim_events")
+        .select("type, created_at, payload_json")
+        .eq("claim_id", claim.id)
+        .in("type", ["submission_confirmed", "handling_changed"])
+    : { data: null };
+  const timelineEvents = (timelineEventRows ?? []) as TimelineEvent[];
+  // The insurer the claim was sent to: the client's own on own_policy, the at-fault one otherwise.
+  const sentToKey =
+    claim.claim_type === "own_policy"
+      ? claim.policy_insurer
+      : ((claim as Record<string, unknown>).at_fault_insurer as string | null);
+  const sentToLabel = sentToKey ? (INSURER_LABEL[sentToKey] ?? sentToKey) : null;
 
   // "מחיקת תיק" is offered only while nothing went out; the route re-checks.
   const canDelete =
@@ -570,6 +587,21 @@ export default async function ClaimDetailPage({
               </aside>
 
               <div className="min-w-0 space-y-6">
+              {/* Once the claim is out, the conversation with the insurer is what moves:
+                  it leads the column. Before that it sits below the collection work. */}
+              {claimEmails.length > 0 && !!handlingEffective && (
+                <ClaimTimeline
+                  emails={claimEmails}
+                  events={timelineEvents}
+                  now={new Date(now)}
+                  claimId={claim.id}
+                  insurerLabel={sentToLabel}
+                  handlingEffective={handlingEffective}
+                  claimClosed={claim.status === "closed"}
+                  demandAmount={amounts?.demand_amount ?? null}
+                  paidSoFar={amounts?.paid_amount ?? null}
+                />
+              )}
 
               {classification && !confirmed && (
                 <section>
@@ -647,11 +679,13 @@ export default async function ClaimDetailPage({
                 <NotesPanel claimId={claim.id} notes={notes} />
               </section>
 
-              {claimEmails.length > 0 && (
-                <CorrespondencePanel
+              {claimEmails.length > 0 && !handlingEffective && (
+                <ClaimTimeline
                   emails={claimEmails}
+                  events={timelineEvents}
                   now={new Date(now)}
                   claimId={claim.id}
+                  insurerLabel={sentToLabel}
                   handlingEffective={handlingEffective}
                   claimClosed={claim.status === "closed"}
                   demandAmount={amounts?.demand_amount ?? null}

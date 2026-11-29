@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Submission } from "@/lib/submission/compose";
 import { INBOUND_MAX_BYTES, OUTBOUND_MAX_BYTES, overBudget, storageName } from "./budget";
-import { FORWARD_HEADER, addressOf, classifyKind, isOwnMail, parseAlias } from "./classify";
+import { FORWARD_HEADER, addressOf, classifyKind, isAutoReply, isOwnMail, parseAlias } from "./classify";
 import { emailConfig, inboundAddress } from "./config";
 import { FORWARD_SUBJECT_PREFIX, alreadyHasIt, planForward } from "./forward";
 import { extractShortIds, matchAck, matchClaim, type RecentEmail } from "./match";
@@ -267,5 +267,30 @@ describe("planForward", () => {
   it("does nothing without a claims mailbox", () => {
     expect(planForward(email, null, DOMAIN, "a")).toBeNull();
     expect(planForward(email, "not an address", DOMAIN, "a")).toBeNull();
+  });
+});
+
+describe("isAutoReply", () => {
+  it("reads RFC 3834 Auto-Submitted, except an explicit \"no\"", () => {
+    expect(isAutoReply({ "auto-submitted": "auto-replied" })).toBe(true);
+    expect(isAutoReply({ "auto-submitted": " No " })).toBe(false);
+  });
+
+  it("reads the common vendor markers", () => {
+    expect(isAutoReply({ "x-autoreply": "yes" })).toBe(true);
+    expect(isAutoReply({ "x-autorespond": "1" })).toBe(true);
+    expect(isAutoReply({ precedence: "auto_reply" })).toBe(true);
+  });
+
+  it("is false for ordinary mail", () => {
+    expect(isAutoReply({ precedence: "bulk" })).toBe(false);
+    expect(isAutoReply({})).toBe(false);
+  });
+});
+
+describe("isAutoReply — review fix", () => {
+  it("auto-generated system mail (e.g. a portal notice asking for documents) is not an auto-reply", () => {
+    expect(isAutoReply({ "auto-submitted": "auto-generated" })).toBe(false);
+    expect(isAutoReply({ "auto-submitted": "auto-replied; owner-email=x" })).toBe(true);
   });
 });
