@@ -42,7 +42,7 @@ export const INSURER_DIRECTORY: Record<string, DirectoryEntry> = {
   clal: entry("כלל", { policy: "tviot-r@clal-ins.co.il", domains: ["clal-ins.co.il"] }),
   phoenix: entry("הפניקס"),
   ayalon: entry("איילון", { policy: "tviot_rechev@ayalon-ins.co.il", thirdParty: "kalgimel@ayalon-ins.co.il", domains: ["ayalon-ins.co.il"] }),
-  shlomo: entry("שלמה"),
+  shlomo: entry("שלמה", { domains: ["shlomo-bit.co.il"] }),
   libra: entry("ליברה", { thirdParty: "tviotg@lbr.co.il", domains: ["lbr.co.il"] }),
   aig: entry("AIG"),
   shomera: entry("שומרה", { policy: "tvihesder@shomera.co.il", domains: ["shomera.co.il"] }),

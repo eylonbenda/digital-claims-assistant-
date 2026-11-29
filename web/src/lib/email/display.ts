@@ -34,12 +34,16 @@ export function splitQuoted(body: string | null): { own: string; quoted: string 
   const lines = body.split(/\r?\n/);
   const clean = lines.map((l) => l.replace(BIDI, "").trim());
   const at = clean.findIndex((_, i) => quoteStartsAt(clean, i));
-  if (at <= 0) return { own: body, quoted: null };
-  const own = lines.slice(0, at).join("\n").trim();
+  if (at <= 0) return { own: dropInlineImages(body), quoted: null };
+  const own = dropInlineImages(lines.slice(0, at).join("\n")).trim();
   // Nothing of their own above the quote (a bare forward): show it all, never an empty bubble.
-  if (!own) return { own: body, quoted: null };
+  if (!own) return { own: dropInlineImages(body), quoted: null };
   return { own, quoted: lines.slice(at).join("\n").trim() };
 }
+
+// "[cid:…]" — where Outlook had an inline image (a logo); plain text has nothing to show.
+const INLINE_IMAGE_LINE = /^[ \t]*\[cid:[^\]\n]*\][ \t]*(\r?\n|$)/gm;
+const dropInlineImages = (text: string) => text.replace(INLINE_IMAGE_LINE, "");
 
 /** The insurer whose mail domain the address is on (subdomains count), or null. */
 export function insurerLabelForDomain(addr: string): string | null {
@@ -67,10 +71,12 @@ export function senderLabel(
 }
 
 const REPLY_PREFIX = /^\s*((re|fw|fwd|aw|השב|העבר|תשובה)\s*:\s*)+/i;
-// The correlation id our submission subject ends with (first 8 hex of the claim id).
-const SHORT_ID_TAIL = /\s*—\s*[0-9a-f]{8}\s*$/i;
+// The correlation id our submission subject carries (first 8 hex of the claim id),
+// wherever it sits — an insurer may append its own reference after it ("— d0b49dc3
+// CRM:…"). It must contain a letter: an all-digit "— 12345678" is a licence plate.
+const SHORT_ID = /\s*—\s*(?=[0-9]*[a-f])[0-9a-f]{8}(?![0-9a-z])/gi;
 
-/** A subject for reading: no RE:/FW: chain, no trailing claim id (it scrambles RTL text). */
+/** A subject for reading: no RE:/FW: chain, no claim id (it scrambles RTL text). */
 export function displaySubject(subject: string): string {
-  return subject.replace(REPLY_PREFIX, "").replace(SHORT_ID_TAIL, "").trim();
+  return subject.replace(REPLY_PREFIX, "").replace(SHORT_ID, "").trim();
 }

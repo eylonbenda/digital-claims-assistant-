@@ -707,5 +707,8 @@ cd web ; npm run dev
 - **The claims list flags a waiting email until it's handled.** `composeDashboard` takes `pending_email`, which turns on "צריך אותך" and keeps the "מייל חדש" badge. The 24h email-freshness rule is gone, and `last_email_at` still orders by activity.
 - New pure modules: `lib/email/display.ts` (`splitQuoted`, `senderLabel`, `insurerLabelForDomain`, `displaySubject`) and `lib/email/timeline.ts` (`buildTimeline`). The inbox `EmailCard` uses the same sender label and quote folding.
 - Unit-tested: `display.test.ts`, `timeline.test.ts` (new), plus new cases in `email.test.ts`, `pending.test.ts`, `ingest.test.ts` and `compose.test.ts`.
-- **Open:** the quote-folding markers were tested on synthetic Outlook/Gmail Hebrew formats. Check them against real insurer replies from prod.
+- **Checked against real pilot mail (2026-11-29).** Three insurer emails (a ווישור reply, ווישור's autoresponder and a שלמה acknowledgement) are now anonymised fixtures in `web/src/lib/email/samples.test.ts`. Outlook-Hebrew quoting folds correctly. The samples led to three fixes:
+  - `[cid:…]` inline-image lines are dropped from the shown text.
+  - `displaySubject` strips our claim id even mid-subject, because שלמה appends `CRM:…` after it. It strips only an id that contains a letter, since an all-digit `— 12345678` is a plate.
+  - `submission/directory.ts`'s `shlomo` gains its mail domain, `shlomo-bit.co.il`.
 - Spec: [superpowers/specs/2026-11-28-email-timeline-design.md](superpowers/specs/2026-11-28-email-timeline-design.md), plan: [superpowers/plans/2026-11-28-email-timeline.md](superpowers/plans/2026-11-28-email-timeline.md).
