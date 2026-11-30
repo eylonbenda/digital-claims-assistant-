@@ -106,6 +106,29 @@ export default function ClaimTimeline(p: Props) {
     const { own, footer } = splitFooter(message);
     const unassign = canUnassign(e) ? <UnassignEmail emailId={e.id} /> : null;
 
+    if (item.ours) {
+      return (
+        <div className="me-10 rounded-2xl rounded-ee-sm border border-brand/20 bg-brand-soft p-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <span className="text-sm font-medium text-ink">
+              {C.fromBusiness} <bdi dir="ltr" className="text-xs font-normal text-muted">{e.from_addr}</bdi>
+            </span>
+            <span className="text-xs text-muted">{time}</span>
+          </div>
+          {displaySubject(e.subject) && <p className="truncate text-xs text-muted" dir="auto">{displaySubject(e.subject)}</p>}
+          {own && <p className="mt-2 whitespace-pre-wrap break-words text-sm text-ink" dir="auto">{own}</p>}
+          {quoted && (
+            <details className="mt-1">
+              <summary className="cursor-pointer text-xs font-medium text-brand">{C.showQuoted}</summary>
+              <p className="mt-2 whitespace-pre-wrap break-words text-xs text-muted" dir="auto">{quoted}</p>
+            </details>
+          )}
+          <EmailAttachments attachments={e.attachments} body={e.text_body} />
+          {unassign && <div className="mt-3 border-t border-brand/20 pt-3">{unassign}</div>}
+        </div>
+      );
+    }
+
     if (item.auto) {
       return (
         <div className="ms-10 rounded-2xl rounded-es-sm border border-line bg-white/60 px-3 py-2">
