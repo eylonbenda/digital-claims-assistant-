@@ -57,6 +57,9 @@ export const EMAIL_COPY = {
   inlineImages: (n: number) => (n === 1 ? "תמונה מגוף המייל (לוגו / חתימה)" : `${n} תמונות מגוף המייל (לוגו / חתימה)`),
   showSent: "הצגת המייל שנשלח",
 
+  recipientNotOnClaim: "אפשר לשלוח רק לכתובת שכבר מופיעה בתיק",
+  emptyBody: "יש לכתוב את תוכן ההודעה",
+
   sendButton: "שליחה למבטחת",
   confirmTitle: "לשלוח את התיק למבטחת?",
   confirmTo: "אל",

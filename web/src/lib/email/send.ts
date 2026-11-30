@@ -28,6 +28,12 @@ function displayName(name: string | null): string {
   return clean ? `${clean} (OpenTik)` : "OpenTik";
 }
 
+// The From header every outbound mail from the system uses.
+export function fromHeader(businessName: string | null, address: string): string {
+  const name = displayName(businessName);
+  return name === "OpenTik" ? `OpenTik <${address}>` : `"${name}" <${address}>`;
+}
+
 // Pure planner behind POST /api/claims/[id]/submission/send: who the message is
 // from, who gets it, and what it says — or why it must not go out. The message is
 // the insurer-ready text from composeSubmission(), with nothing added.
@@ -56,9 +62,8 @@ export function planSend(input: {
   if (overBudget(input.sizes, OUTBOUND_MAX_BYTES)) return { error: SEND_ERROR.tooLarge };
 
   const address = inboundAddress(business.inboundAlias, domain);
-  const name = displayName(business.name);
   return {
-    from: name === "OpenTik" ? `OpenTik <${address}>` : `"${name}" <${address}>`,
+    from: fromHeader(business.name, address),
     replyTo: address,
     to,
     cc: mailbox ? [mailbox] : [],

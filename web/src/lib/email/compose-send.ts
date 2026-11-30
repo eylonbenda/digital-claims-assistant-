@@ -1,0 +1,103 @@
+import { validRecipient } from "@/lib/submission/confirm";
+import { OUTBOUND_MAX_BYTES, overBudget } from "./budget";
+import { addressOf } from "./classify";
+import { inboundAddress } from "./config";
+import { EMAIL_COPY } from "./copy";
+import type { EmailRow } from "./load";
+import { SEND_ERROR, fromHeader, type SendPlan } from "./send";
+
+export type ReplySource = Pick<
+  EmailRow,
+  "id" | "direction" | "kind" | "from_addr" | "reply_to" | "subject" | "message_id" | "references"
+>;
+export type ClaimEmailMode = { reply: ReplySource } | { new: { recipient: string; subject: string } };
+export type ClaimEmailPlan = SendPlan & {
+  headers: Record<string, string>;
+  messageId: string;
+  inReplyTo: string | null;
+};
+
+// Addresses already on the claim: what an insurer-side sender used, what we sent to,
+// and what the clerk confirmed on submission. Lower-cased bare addresses.
+export function allowedRecipients(
+  emails: Pick<EmailRow, "direction" | "kind" | "from_addr" | "reply_to" | "to_addrs">[],
+  confirmedRecipients: string[],
+): Set<string> {
+  const out = new Set<string>();
+  const add = (raw: string | null | undefined) => {
+    const a = raw ? addressOf(raw).toLowerCase() : "";
+    if (a) out.add(a);
+  };
+  for (const e of emails) {
+    if (e.direction === "inbound") {
+      if (e.kind === "business") continue;
+      add(e.from_addr);
+      add(e.reply_to);
+    } else {
+      e.to_addrs.forEach(add);
+    }
+  }
+  confirmedRecipients.forEach(add);
+  return out;
+}
+
+const REPLY_PREFIX = /^(re|השב):/i;
+
+export function replySubject(subject: string): string {
+  const s = subject.replace(/^\[OpenTik\] /, "");
+  return REPLY_PREFIX.test(s) ? s : `RE: ${s}`;
+}
+
+export function replyRecipient(src: ReplySource): string {
+  return src.reply_to ?? addressOf(src.from_addr);
+}
+
+export function planClaimEmail(input: {
+  business: { name: string | null; claimsMailbox: string | null; inboundAlias: string | null };
+  inboundDomain: string;
+  mode: ClaimEmailMode;
+  allowed: Set<string>;
+  body: string;
+  sizes: number[];
+  newId: () => string;
+}): { error: string } | ClaimEmailPlan {
+  const { business, mode } = input;
+  if (!business.inboundAlias) return { error: SEND_ERROR.notEnabled };
+
+  const reply = "reply" in mode ? mode.reply : null;
+  const fresh = "new" in mode ? mode.new : null;
+  const to = validRecipient(reply ? replyRecipient(reply) : (fresh?.recipient ?? ""))?.toLowerCase();
+  if (!to) return { error: SEND_ERROR.invalidRecipient };
+  if (!input.allowed.has(to)) return { error: EMAIL_COPY.recipientNotOnClaim };
+
+  const domain = input.inboundDomain.toLowerCase();
+  const mailbox = business.claimsMailbox ? addressOf(business.claimsMailbox) : "";
+  if (to.endsWith(`@${domain}`) || (mailbox && to === mailbox)) {
+    return { error: SEND_ERROR.notInsurer };
+  }
+
+  if (!input.body.trim()) return { error: EMAIL_COPY.emptyBody };
+  if (overBudget(input.sizes, OUTBOUND_MAX_BYTES)) return { error: SEND_ERROR.tooLarge };
+
+  const address = inboundAddress(business.inboundAlias, domain);
+  const messageId = `<${input.newId()}@${domain}>`;
+  const headers: Record<string, string> = { "Message-ID": messageId };
+  let inReplyTo: string | null = null;
+  if (reply?.message_id) {
+    inReplyTo = reply.message_id;
+    headers["In-Reply-To"] = inReplyTo;
+    headers["References"] = [...(reply.references ?? []), inReplyTo].join(" ");
+  }
+
+  return {
+    from: fromHeader(business.name, address),
+    replyTo: address,
+    to,
+    cc: mailbox ? [mailbox] : [],
+    subject: reply ? replySubject(reply.subject) : (fresh?.subject ?? ""),
+    text: input.body,
+    headers,
+    messageId,
+    inReplyTo,
+  };
+}
