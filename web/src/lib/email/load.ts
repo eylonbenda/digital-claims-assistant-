@@ -28,13 +28,18 @@ export type EmailRow = {
   handled_as: string | null;
   // What happened to the business-mailbox copy (migration 017). Null = unknown.
   forward_status: ForwardStatus | null;
+  // RFC 5322 threading headers: this mail's own Message-ID (013), and — read softly,
+  // migration 018 — the single bare Reply-To address and the References chain.
+  message_id: string | null;
+  reply_to: string | null;
+  references: string[] | null;
   attachments: { id: string; filename: string; url: string | null }[];
 };
 
 const SELECT =
-  "id, kind, direction, delivery_failed, from_addr, to_addrs, cc_addrs, subject, text_body, received_at, attachments_dropped, match_method, claim_email_attachments(id, filename, storage_path)";
+  "id, kind, direction, delivery_failed, from_addr, to_addrs, cc_addrs, subject, text_body, received_at, attachments_dropped, match_method, message_id, claim_email_attachments(id, filename, storage_path)";
 
-type Raw = Omit<EmailRow, "attachments" | "handled_at" | "handled_as" | "forward_status"> & {
+type Raw = Omit<EmailRow, "attachments" | "handled_at" | "handled_as" | "forward_status" | "reply_to" | "references"> & {
   claim_email_attachments: { id: string; filename: string; storage_path: string }[] | null;
 };
 
@@ -54,6 +59,8 @@ async function withLinks(rows: Raw[]): Promise<EmailRow[]> {
     handled_at: null,
     handled_as: null,
     forward_status: null,
+    reply_to: null,
+    references: null,
     attachments: (claim_email_attachments ?? []).map((a) => ({
       id: a.id,
       filename: a.filename,
@@ -69,20 +76,33 @@ function failed(what: string, error: { code?: string | null; message: string }):
   return null;
 }
 
-// Read apart from the rows on purpose, like the handled state: before migration 017
-// this query fails, and the mail must still render — just without a copy status.
-async function withForwardStatus(supabase: SupabaseClient, rows: EmailRow[]): Promise<EmailRow[]> {
+// Read apart from the rows on purpose, like the handled state: before migrations 017/018
+// this query fails, and the mail must still render — just without a copy status or the
+// reply headers.
+async function withLateColumns(supabase: SupabaseClient, rows: EmailRow[]): Promise<EmailRow[]> {
   const ids = rows.filter((r) => r.direction === "inbound").map((r) => r.id);
   if (!ids.length) return rows;
-  const { data, error } = await supabase.from("claim_emails").select("id, forward_status").in("id", ids);
+  const { data, error } = await supabase
+    .from("claim_emails")
+    .select("id, forward_status, reply_to, references")
+    .in("id", ids);
   if (error) {
-    console.error(`email forward-status read failed (${error.message}) — check that migration 017_claim_email_forward.sql has been applied`);
+    console.error(
+      `email forward-status/reply-header read failed (${error.message}) — check that migrations 017_claim_email_forward.sql and 018_claim_email_reply_to.sql have been applied`,
+    );
     return rows;
   }
-  const by = new Map((data ?? []).map((d) => [d.id as string, d.forward_status as string | null]));
+  const by = new Map((data ?? []).map((d) => [d.id as string, d]));
   return rows.map((r) => {
-    const s = by.get(r.id);
-    return { ...r, forward_status: s && (FORWARD_STATUSES as readonly string[]).includes(s) ? (s as ForwardStatus) : null };
+    const d = by.get(r.id);
+    if (!d) return r;
+    const s = d.forward_status as string | null;
+    return {
+      ...r,
+      forward_status: s && (FORWARD_STATUSES as readonly string[]).includes(s) ? (s as ForwardStatus) : null,
+      reply_to: (d.reply_to as string | null) ?? null,
+      references: (d.references as string[] | null) ?? null,
+    };
   });
 }
 
@@ -96,7 +116,7 @@ export async function loadUnmatched(supabase: SupabaseClient): Promise<EmailRow[
     .order("received_at", { ascending: false })
     .limit(100);
   if (error) return failed("inbox", error);
-  return withForwardStatus(supabase, await withLinks((data ?? []) as unknown as Raw[]));
+  return withLateColumns(supabase, await withLinks((data ?? []) as unknown as Raw[]));
 }
 
 /** Everything sent and received on one claim, newest first. Null when it cannot be read. */
@@ -118,10 +138,10 @@ export async function loadClaimEmails(supabase: SupabaseClient, claimId: string)
     .eq("claim_id", claimId);
   if (handledErr) {
     console.error(`email handled-state read failed (${handledErr.message}) — check that migration 015_claim_email_handled.sql has been applied`);
-    return withForwardStatus(supabase, rows.map((r) => ({ ...r, handled_at: r.received_at })));
+    return withLateColumns(supabase, rows.map((r) => ({ ...r, handled_at: r.received_at })));
   }
   const by = new Map((handled ?? []).map((h) => [h.id as string, h]));
-  return withForwardStatus(supabase, rows.map((r) => ({
+  return withLateColumns(supabase, rows.map((r) => ({
     ...r,
     handled_at: (by.get(r.id)?.handled_at as string | null | undefined) ?? null,
     handled_as: (by.get(r.id)?.handled_as as string | null | undefined) ?? null,

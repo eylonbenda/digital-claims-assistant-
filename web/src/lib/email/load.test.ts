@@ -65,3 +65,22 @@ describe("loadClaimEmails — mailbox copy status", () => {
     expect(rows?.[0].forward_status).toBeNull();
   });
 });
+
+describe("loadClaimEmails — reply headers", () => {
+  const ok = { data: [], error: null };
+  test("overlays reply_to and references", async () => {
+    const rows = await loadClaimEmails(
+      client(ok, { data: [{ id: "e1", forward_status: null, reply_to: "claims@fnx.co.il", references: ["<a@fnx.co.il>", "<b@fnx.co.il>"] }], error: null }), "c1",
+    );
+    expect(rows?.[0]).toMatchObject({ reply_to: "claims@fnx.co.il", references: ["<a@fnx.co.il>", "<b@fnx.co.il>"] });
+  });
+
+  test("leaves them null when the overlay query fails", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const rows = await loadClaimEmails(client(ok, { data: null, error: { message: "column reply_to does not exist" } }), "c1");
+    expect(rows).toHaveLength(1);
+    expect(rows?.[0]).toMatchObject({ reply_to: null, references: null, forward_status: null });
+    expect(err.mock.calls[0][0]).toContain("018");
+    err.mockRestore();
+  });
+});
