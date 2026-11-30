@@ -19,6 +19,8 @@ export type InboundEmail = {
   providerId: string;
   messageId: string | null;
   inReplyTo: string | null;
+  // The raw Reply-To header (not parsed here: ingest keeps it only when it is one address).
+  replyTo: string | null;
   references: string[];
   from: string;
   to: string[];

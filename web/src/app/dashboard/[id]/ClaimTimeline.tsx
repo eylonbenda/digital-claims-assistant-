@@ -1,14 +1,17 @@
 import { EMAIL_COPY as C, emailTime } from "@/lib/email/copy";
-import { displaySubject, insurerLabelForDomain, senderLabel, splitQuoted } from "@/lib/email/display";
+import { displaySubject, insurerLabelForDomain, senderLabel, splitFooter, splitQuoted } from "@/lib/email/display";
 import type { EmailRow } from "@/lib/email/load";
-import { HANDLED_NONE, canUnassign } from "@/lib/email/pending";
-import { buildTimeline, type TimelineEvent, type TimelineItem } from "@/lib/email/timeline";
+import { HANDLED_NONE, HANDLED_REPLIED, canUnassign } from "@/lib/email/pending";
+import { buildTimeline, timelineKeys, type TimelineEvent, type TimelineItem } from "@/lib/email/timeline";
 import { HANDLING_LABEL } from "@/lib/handling/copy";
 import { isHandlingStatus, type HandlingStatus } from "@/lib/handling/types";
+import { EmailAttachments } from "../inbox/EmailAttachments";
 import { ForwardNote } from "../inbox/ForwardNote";
 import EmailActions from "./EmailActions";
 import TimelineExpand from "./TimelineExpand";
 import UnassignEmail from "./UnassignEmail";
+import { ComposeLauncher, type ComposeDocument } from "./ComposeEmail";
+import { replyRecipient, replySubject } from "@/lib/email/compose-send";
 
 type Props = {
   emails: EmailRow[];
@@ -20,6 +23,10 @@ type Props = {
   claimClosed: boolean;
   demandAmount?: number | null;
   paidSoFar?: number | null;
+  documents: ComposeDocument[];
+  recipients: string[];
+  defaultRecipient: string | null;
+  ccLabel: string | null;
 };
 
 // The claim's correspondence as a conversation, oldest first: what we sent on one
@@ -41,6 +48,17 @@ export default function ClaimTimeline(p: Props) {
         effective={p.handlingEffective}
         demandAmount={p.demandAmount}
         paidSoFar={p.paidSoFar}
+      />
+    ) : null;
+
+  const compose = { claimId: p.claimId, documents: p.documents, showCompletions: p.handlingEffective === "docs_requested", ccLabel: p.ccLabel };
+  // Reply to an insurer-side email; only once the claim has gone out.
+  const replyButton = (e: EmailRow) =>
+    p.handlingEffective ? (
+      <ComposeLauncher
+        {...compose}
+        label={C.reply}
+        mode={{ replyTo: { emailId: e.id, to: replyRecipient(e), subject: replySubject(e.subject ?? "") } }}
       />
     ) : null;
 
@@ -84,6 +102,11 @@ export default function ClaimTimeline(p: Props) {
             </span>
           )}
           <p className="mt-1 truncate text-xs text-muted" dir="auto">{displaySubject(e.subject) || C.noSubject}</p>
+          {e.cc_addrs.length > 0 && (
+            <p className="text-xs text-muted">
+              {C.copyTo} <bdi dir="ltr">{e.cc_addrs.join(", ")}</bdi>
+            </p>
+          )}
           {e.attachments.length > 0 && <p className="text-xs text-muted">{C.attachmentsCount(e.attachments.length)}</p>}
           {e.text_body?.trim() && (
             <details className="mt-1">
@@ -96,8 +119,32 @@ export default function ClaimTimeline(p: Props) {
     }
 
     const from = senderLabel(e.from_addr, ctx);
-    const { own, quoted } = splitQuoted(e.text_body);
+    const { own: message, quoted } = splitQuoted(e.text_body);
+    const { own, footer } = splitFooter(message);
     const unassign = canUnassign(e) ? <UnassignEmail emailId={e.id} /> : null;
+
+    if (item.ours) {
+      return (
+        <div className="me-10 rounded-2xl rounded-ee-sm border border-brand/20 bg-brand-soft p-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+            <span className="text-sm font-medium text-ink">
+              {C.fromBusiness} <bdi dir="ltr" className="text-xs font-normal text-muted">{e.from_addr}</bdi>
+            </span>
+            <span className="text-xs text-muted">{time}</span>
+          </div>
+          {displaySubject(e.subject) && <p className="truncate text-xs text-muted" dir="auto">{displaySubject(e.subject)}</p>}
+          {own && <p className="mt-2 whitespace-pre-wrap break-words text-sm text-ink" dir="auto">{own}</p>}
+          {quoted && (
+            <details className="mt-1">
+              <summary className="cursor-pointer text-xs font-medium text-brand">{C.showQuoted}</summary>
+              <p className="mt-2 whitespace-pre-wrap break-words text-xs text-muted" dir="auto">{quoted}</p>
+            </details>
+          )}
+          <EmailAttachments attachments={e.attachments} body={e.text_body} />
+          {unassign && <div className="mt-3 border-t border-brand/20 pt-3">{unassign}</div>}
+        </div>
+      );
+    }
 
     if (item.auto) {
       return (
@@ -109,6 +156,7 @@ export default function ClaimTimeline(p: Props) {
             {own && <p className="mt-2 whitespace-pre-wrap break-words text-xs text-muted" dir="auto">{own}</p>}
           </details>
           <ForwardNote status={e.forward_status} />
+          <div className="mt-2">{replyButton(e)}</div>
           {(canAct || unassign) && (
             <div className="mt-2">
               <TimelineExpand label={canAct ? C.autoUpdateAnyway : C.unassign} align="start">
@@ -127,7 +175,9 @@ export default function ClaimTimeline(p: Props) {
       e.handled_as && !item.pending
         ? e.handled_as === HANDLED_NONE
           ? C.handledNone
-          : `${C.handledAs} ${isHandlingStatus(e.handled_as) ? HANDLING_LABEL[e.handled_as] : e.handled_as}`
+          : e.handled_as === HANDLED_REPLIED
+            ? C.handledReplied
+            : `${C.handledAs} ${isHandlingStatus(e.handled_as) ? HANDLING_LABEL[e.handled_as] : e.handled_as}`
         : null;
 
     return (
@@ -152,6 +202,12 @@ export default function ClaimTimeline(p: Props) {
         ) : (
           <p className="mt-2 text-sm text-muted">{C.noBody}</p>
         )}
+        {footer && (
+          <details className="mt-1">
+            <summary className="cursor-pointer text-xs text-muted">{C.showFooter}</summary>
+            <p className="mt-2 whitespace-pre-wrap break-words text-xs text-muted" dir="auto">{footer}</p>
+          </details>
+        )}
         {quoted && (
           <details className="mt-1">
             <summary className="cursor-pointer text-xs font-medium text-brand">{C.showQuoted}</summary>
@@ -163,33 +219,12 @@ export default function ClaimTimeline(p: Props) {
             {C.attachmentsDropped}
           </p>
         )}
-        {e.attachments.length > 0 && (
-          <ul className="mt-2 flex flex-wrap gap-2">
-            {e.attachments.map((a) => (
-              <li key={a.id}>
-                {a.url ? (
-                  <a
-                    href={a.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex max-w-full items-center gap-1 rounded-lg border border-line bg-canvas px-2.5 py-1 text-xs text-ink hover:border-brand hover:text-brand"
-                  >
-                    <span aria-hidden="true">📎</span>
-                    <span className="truncate" dir="auto">{a.filename || "file"}</span>
-                  </a>
-                ) : (
-                  <span className="inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-1 text-xs text-muted">
-                    <span dir="auto">{a.filename || "file"}</span> · {C.linkUnavailable}
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {(item.pending || handledNote || unassign) && (
+        <EmailAttachments attachments={e.attachments} body={e.text_body} />
+        {(item.pending || handledNote || unassign || p.handlingEffective) && (
           <div className="mt-3 space-y-2 border-t border-line pt-3">
             {item.pending && actions(e)}
             {handledNote && <p className="text-xs text-muted">{handledNote}</p>}
+            {replyButton(e)}
             {unassign}
           </div>
         )}
@@ -197,6 +232,7 @@ export default function ClaimTimeline(p: Props) {
     );
   }
 
+  const keys = timelineKeys(items);
   const hidden = items.slice(0, hiddenCount);
   const visible = items.slice(hiddenCount);
   const hiddenEntries = hidden.filter((i) => i.kind !== "gap").length;
@@ -210,13 +246,22 @@ export default function ClaimTimeline(p: Props) {
           <span className="mr-2 text-sm font-medium text-amber-700">· {C.pendingCount(pendingCount)}</span>
         )}
       </h2>
+      {p.handlingEffective && p.recipients.length > 0 && (
+        <div className="mb-3">
+          <ComposeLauncher
+            {...compose}
+            label={C.newEmail}
+            mode={{ new: { recipients: p.recipients, defaultRecipient: p.defaultRecipient } }}
+          />
+        </div>
+      )}
       <div className="space-y-3">
         {hidden.length > 0 && (
           <TimelineExpand label={C.showEarlier(hiddenEntries)}>
-            <div className="space-y-3">{hidden.map((it, i) => render(it, `h${i}`))}</div>
+            <div className="space-y-3">{hidden.map((it, i) => render(it, keys[i]))}</div>
           </TimelineExpand>
         )}
-        {visible.map((it, i) => render(it, `v${i}`))}
+        {visible.map((it, i) => render(it, keys[hiddenCount + i]))}
       </div>
     </section>
   );

@@ -9,6 +9,30 @@ export function addressOf(header: string): string {
   return /^[^\s@]+@[^\s@]+$/.test(raw) ? raw.toLowerCase() : "";
 }
 
+/**
+ * The bare lower-cased address of a Reply-To header, only when it holds exactly one
+ * valid address; null for none, several (split on commas outside quotes) or junk.
+ */
+export function singleReplyTo(header: string | null): string | null {
+  if (!header) return null;
+  const parts: string[] = [];
+  let current = "";
+  let quoted = false;
+  for (const ch of header) {
+    if (ch === '"') quoted = !quoted;
+    if (ch === "," && !quoted) {
+      parts.push(current);
+      current = "";
+    } else {
+      current += ch;
+    }
+  }
+  parts.push(current);
+  const addresses = parts.map((p) => p.trim()).filter(Boolean);
+  if (addresses.length !== 1) return null;
+  return addressOf(addresses[0]) || null;
+}
+
 const domainOf = (address: string): string => address.slice(address.lastIndexOf("@") + 1);
 
 /** Local part of the first recipient on our inbound domain, lower-cased. */

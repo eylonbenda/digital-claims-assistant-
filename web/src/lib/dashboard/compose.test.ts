@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { CLOSED_LINE, handlingLine } from "./copy";
 import { composeDashboard, type ComposeClaim, type OpenTaskLite } from "./compose";
 import type { Brief } from "@/lib/brief/brief";
+import { INSURER_EMAIL_LINE } from "@/lib/cockpit/copy";
 import type { OutboundQueue, SendItem, DoItem } from "@/lib/outbound/queue";
 
 const NOW = new Date("2026-08-11T06:00:00Z");
@@ -204,6 +205,26 @@ describe("composeDashboard — activity (0930-08)", () => {
     expect(by["just-submitted"].fresh).toBe("submitted");
     expect(by["upload-too"].fresh).toBe("upload");
     expect(by.closed).toMatchObject({ fresh: null, needs_action: false });
+  });
+
+  it("a waiting email is the row's next step, as on the claim page", () => {
+    const d = compose(
+      [cl({ id: "x", handling_effective: "sent", submitted_at: daysFromNow(-5), pending_email: true, last_email_at: daysFromNow(-1) })],
+      q([], [doItem({ claim_id: "x" })]),
+      null,
+    );
+    expect(d[0].action_line).toBe(INSURER_EMAIL_LINE);
+    expect(d[0].also_line).toBe("וגם: פתיחת תביעה מול מבטח הלקוח (באיחור 3 ימים)");
+  });
+
+  it("a client message still leads; the waiting email becomes the 'also' line", () => {
+    const d = compose(
+      [cl({ id: "x", handling_effective: "sent", submitted_at: daysFromNow(-5), pending_email: true, last_email_at: daysFromNow(-1) })],
+      q([sendItem({ claim_id: "x" })], [doItem({ claim_id: "x" })]),
+      null,
+    );
+    expect(d[0].action_line).not.toBe(INSURER_EMAIL_LINE);
+    expect(d[0].also_line).toBe(`וגם: ${INSURER_EMAIL_LINE}`);
   });
 
   it("a waiting email on a claim not yet sent does not count", () => {

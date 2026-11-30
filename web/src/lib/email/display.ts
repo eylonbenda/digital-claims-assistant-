@@ -45,6 +45,44 @@ export function splitQuoted(body: string | null): { own: string; quoted: string 
 const INLINE_IMAGE_LINE = /^[ \t]*\[cid:[^\]\n]*\][ \t]*(\r?\n|$)/gm;
 const dropInlineImages = (text: string) => text.replace(INLINE_IMAGE_LINE, "");
 
+/**
+ * File names the body embeds inline ("[cid:image001.png@01DA…]"): a signature logo,
+ * usually. Lower-cased. Only names the cid spells out — an opaque cid matches nothing.
+ */
+export function inlineImageNames(body: string | null): Set<string> {
+  const names = new Set<string>();
+  for (const m of (body ?? "").matchAll(/\[cid:([^\]@\s]+)(?:@[^\]]*)?\]/gi)) names.add(m[1].toLowerCase());
+  return names;
+}
+
+// A legal/confidentiality notice or a mail-gateway stamp at the foot of the message.
+// Narrow on purpose (a false fold hides the insurer's request): a confidentiality
+// paragraph must be long, never the first paragraph, and everything after it folds too.
+const CONFIDENTIAL = /סודי|חסוי|confidential|privileged|intended (solely )?for the (named )?(addressee|recipient)/i;
+const DISCLAIMER_MIN = 80;
+const GATEWAY = /^(For more information on MetaDefender|This (e-?mail|message) (has been|was) scanned)/i;
+
+/** The message, and the disclaimer/gateway footer below it (null when there is none). */
+export function splitFooter(text: string): { own: string; footer: string | null } {
+  const lines = text.split(/\r?\n/);
+  const clean = lines.map((l) => l.replace(BIDI, "").trim());
+  let seenText = false;
+  for (let i = 0; i < lines.length; i++) {
+    if (!clean[i]) continue;
+    const opensParagraph = i === 0 || !clean[i - 1];
+    if (opensParagraph && seenText) {
+      let end = i;
+      while (end < lines.length && clean[end]) end++;
+      const para = clean.slice(i, end).join(" ");
+      if (GATEWAY.test(para) || (para.length >= DISCLAIMER_MIN && CONFIDENTIAL.test(para))) {
+        return { own: lines.slice(0, i).join("\n").trim(), footer: lines.slice(i).join("\n").trim() };
+      }
+    }
+    seenText = true;
+  }
+  return { own: text, footer: null };
+}
+
 /** The insurer whose mail domain the address is on (subdomains count), or null. */
 export function insurerLabelForDomain(addr: string): string | null {
   const address = addressOf(addr);
@@ -76,7 +114,12 @@ const REPLY_PREFIX = /^\s*((re|fw|fwd|aw|השב|העבר|תשובה)\s*:\s*)+/i;
 // CRM:…"). It must contain a letter: an all-digit "— 12345678" is a licence plate.
 const SHORT_ID = /\s*—\s*(?=[0-9]*[a-f])[0-9a-f]{8}(?![0-9a-z])/gi;
 
+/** The subject without its leading RE:/FW: chain. */
+export function stripReplyPrefix(subject: string): string {
+  return subject.replace(REPLY_PREFIX, "");
+}
+
 /** A subject for reading: no RE:/FW: chain, no claim id (it scrambles RTL text). */
 export function displaySubject(subject: string): string {
-  return subject.replace(REPLY_PREFIX, "").replace(SHORT_ID, "").trim();
+  return stripReplyPrefix(subject).replace(SHORT_ID, "").trim();
 }

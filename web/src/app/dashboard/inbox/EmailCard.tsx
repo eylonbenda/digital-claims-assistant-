@@ -1,5 +1,6 @@
 import { EMAIL_COPY as C, emailTime } from "@/lib/email/copy";
-import { displaySubject, senderLabel, splitQuoted } from "@/lib/email/display";
+import { displaySubject, senderLabel, splitFooter, splitQuoted } from "@/lib/email/display";
+import { EmailAttachments } from "./EmailAttachments";
 import type { EmailRow } from "@/lib/email/load";
 import { ForwardNote } from "./ForwardNote";
 
@@ -15,7 +16,8 @@ export default function EmailCard({
   children?: React.ReactNode;
 }) {
   const outbound = email.direction === "outbound";
-  const { own, quoted } = splitQuoted(email.text_body);
+  const { own: message, quoted } = splitQuoted(email.text_body);
+  const { own, footer } = splitFooter(message);
   const body = own.trim();
   const from = senderLabel(email.from_addr, { claimInsurerLabel: null, outboundRecipients: [] });
   const long = body.length > 320 || body.split("\n").length > 5;
@@ -77,6 +79,12 @@ export default function EmailCard({
         <p className="mt-3 text-sm text-muted">{C.noBody}</p>
       )}
 
+      {footer && (
+        <details className="mt-1">
+          <summary className="cursor-pointer text-xs text-muted">{C.showFooter}</summary>
+          <p className="mt-2 whitespace-pre-wrap break-words text-xs text-muted" dir="auto">{footer}</p>
+        </details>
+      )}
       {quoted && (
         <details className="mt-1">
           <summary className="cursor-pointer text-xs font-medium text-brand">{C.showQuoted}</summary>
@@ -90,29 +98,7 @@ export default function EmailCard({
         </p>
       )}
 
-      {email.attachments.length > 0 && (
-        <ul className="mt-3 flex flex-wrap gap-2">
-          {email.attachments.map((a) => (
-            <li key={a.id}>
-              {a.url ? (
-                <a
-                  href={a.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex max-w-full items-center gap-1 rounded-lg border border-line bg-canvas px-2.5 py-1 text-xs text-ink hover:border-brand hover:text-brand"
-                >
-                  <span aria-hidden="true">📎</span>
-                  <span className="truncate" dir="auto">{a.filename || "file"}</span>
-                </a>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-lg border border-line px-2.5 py-1 text-xs text-muted">
-                  <span dir="auto">{a.filename || "file"}</span> · {C.linkUnavailable}
-                </span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      <EmailAttachments attachments={email.attachments} body={email.text_body} />
 
       {children && <div className="mt-3 border-t border-line pt-3">{children}</div>}
     </li>

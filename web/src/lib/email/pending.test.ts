@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { HANDLED_AUTO, emailTargets, canUnassign, isAutoEmail, isPendingEmail, prefillNote } from "./pending";
+import {
+  HANDLED_AUTO, emailTargets, canUnassign, isAutoEmail, isBusinessReply, isForwardSubject, isPendingEmail, prefillNote,
+} from "./pending";
 
 const inbound = { direction: "inbound" as const, handled_at: null };
 const sentClaim = { handlingEffective: "sent" as const, closed: false };
@@ -70,6 +72,16 @@ describe("canUnassign", () => {
     expect(canUnassign({ direction: "inbound", handled_as: "in_review" })).toBe(false);
     expect(canUnassign({ direction: "outbound", handled_as: null })).toBe(false);
   });
+
+  test("an email the clerk replied to from the claim can still go back to the inbox", () => {
+    expect(canUnassign({ direction: "inbound", handled_as: "replied" })).toBe(true);
+  });
+});
+
+describe("isPendingEmail — replied", () => {
+  test("an email already answered from the claim is not pending", () => {
+    expect(isPendingEmail({ ...inbound, handled_at: "2026-11-30T09:00:00Z", handled_as: "replied" }, sentClaim)).toBe(false);
+  });
 });
 
 describe("isAutoEmail", () => {
@@ -96,5 +108,29 @@ describe("isAutoEmail — review fix", () => {
   test("an auto-ack the clerk set a status from is a decided email, not an automatic one", () => {
     expect(isAutoEmail({ direction: "inbound", handled_as: "docs_requested", match_method: "auto_ack" })).toBe(false);
     expect(isAutoEmail({ direction: "inbound", handled_as: "none", match_method: "auto_ack" })).toBe(true);
+  });
+});
+
+describe("isBusinessReply", () => {
+  const open = { handlingEffective: "sent" as const, closed: false };
+  const biz = (subject: string) => ({ direction: "inbound" as const, kind: "business" as const, subject, handled_at: null });
+
+  test("the clerk answering our copy, or the insurer, is the business's own move", () => {
+    const reply = biz("[OpenTik] RE:[זהירות מייל חיצוני] : הודעה על תאונה — רכב 12345678");
+    expect(isBusinessReply(reply)).toBe(true);
+    expect(isPendingEmail(reply, open)).toBe(false);
+    expect(isBusinessReply(biz("RE: תביעה"))).toBe(true);
+  });
+
+  test("a forward from the business mailbox still carries the insurer's answer", () => {
+    for (const s of ["FW: תביעה", "Fwd: תביעה", "הועבר: תביעה", "[זהירות מייל חיצוני] : FW: תביעה"]) {
+      expect(isForwardSubject(s)).toBe(true);
+      expect(isPendingEmail(biz(s), open)).toBe(true);
+    }
+  });
+
+  test("insurer mail is never a business reply", () => {
+    expect(isBusinessReply({ direction: "inbound", kind: "insurer", subject: "RE: x" })).toBe(false);
+    expect(isBusinessReply({ direction: "outbound", kind: "business", subject: "x" })).toBe(false);
   });
 });

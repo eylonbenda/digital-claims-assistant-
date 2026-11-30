@@ -17,6 +17,7 @@ import { getOrCreateBrief, warmBriefRanking } from "@/lib/brief/brief";
 import { createServiceClient } from "@/lib/supabase/service";
 import { loadQueue } from "@/lib/outbound/load";
 import type { OutboundQueue as OutboundQueueType } from "@/lib/outbound/queue";
+import { isBusinessReply } from "@/lib/email/pending";
 
 // Bound the post-response window `after()` runs in. The ranking call is ~20-50s
 // at a realistic book size; 60s is the ceiling on every Vercel plan, so a very
@@ -142,12 +143,12 @@ export default async function DashboardPage() {
   // fails and no claim is flagged.
   const { data: pendingRows } = await supabase
     .from("claim_emails")
-    .select("claim_id, match_method")
+    .select("claim_id, match_method, kind, subject, direction")
     .eq("direction", "inbound")
     .is("handled_at", null)
     .not("claim_id", "is", null);
   const pendingEmailBy = new Set(
-    (pendingRows ?? []).filter((e) => e.match_method !== "auto_ack").map((e) => e.claim_id as string),
+    (pendingRows ?? []).filter((e) => e.match_method !== "auto_ack" && !isBusinessReply(e)).map((e) => e.claim_id as string),
   );
 
   // Third-party vehicle plates per claim (RLS-scoped) — searchable from the list.

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Submission } from "@/lib/submission/compose";
 import { INBOUND_MAX_BYTES, OUTBOUND_MAX_BYTES, overBudget, storageName } from "./budget";
-import { FORWARD_HEADER, addressOf, classifyKind, isAutoReply, isOwnMail, parseAlias } from "./classify";
+import { FORWARD_HEADER, addressOf, classifyKind, isAutoReply, isOwnMail, parseAlias, singleReplyTo } from "./classify";
 import { emailConfig, inboundAddress } from "./config";
 import { FORWARD_SUBJECT_PREFIX, alreadyHasIt, planForward } from "./forward";
 import { extractShortIds, matchAck, matchClaim, type RecentEmail } from "./match";
@@ -253,6 +253,7 @@ describe("planForward", () => {
     expect(planForward(email, "Claims@Garage.co.il", DOMAIN, "cohen-x7k2")).toEqual({
       to: "claims@garage.co.il",
       from: "OpenTik <cohen-x7k2@in.example.com>",
+      replyTo: ["dana@fnx.co.il", "cohen-x7k2@in.example.com"],
       subject: `${FORWARD_SUBJECT_PREFIX}RE: תביעה — 6e7e3dc4`,
       text: "התקבל מייל מאת dana@fnx.co.il.\n\nקיבלנו.",
     });
@@ -262,6 +263,11 @@ describe("planForward", () => {
     expect(planForward({ ...email, text: null }, "claims@garage.co.il", DOMAIN, "a")?.text).toBe(
       "התקבל מייל מאת dana@fnx.co.il.",
     );
+  });
+
+  it("replies to the copy reach the insurer, and still us", () => {
+    expect(planForward(email, "claims@garage.co.il", DOMAIN, "a")?.replyTo).toEqual(["dana@fnx.co.il", "a@in.example.com"]);
+    expect(planForward({ ...email, from: "" }, "claims@garage.co.il", DOMAIN, "a")?.replyTo).toEqual(["a@in.example.com"]);
   });
 
   it("does nothing without a claims mailbox", () => {
@@ -292,5 +298,26 @@ describe("isAutoReply — review fix", () => {
   it("auto-generated system mail (e.g. a portal notice asking for documents) is not an auto-reply", () => {
     expect(isAutoReply({ "auto-submitted": "auto-generated" })).toBe(false);
     expect(isAutoReply({ "auto-submitted": "auto-replied; owner-email=x" })).toBe(true);
+  });
+});
+
+describe("singleReplyTo", () => {
+  it("is null for a missing or empty header", () => {
+    expect(singleReplyTo(null)).toBeNull();
+    expect(singleReplyTo("")).toBeNull();
+  });
+  it("returns the bare lower-cased address, display name or not", () => {
+    expect(singleReplyTo('"דנה" <Dana@FNX.co.il>')).toBe("dana@fnx.co.il");
+    expect(singleReplyTo("Dana@fnx.co.il")).toBe("dana@fnx.co.il");
+  });
+  it("keeps a comma inside a quoted display name", () => {
+    expect(singleReplyTo('"Cohen, Dana" <dana@fnx.co.il>')).toBe("dana@fnx.co.il");
+  });
+  it("is null for two addresses", () => {
+    expect(singleReplyTo("a@fnx.co.il, b@fnx.co.il")).toBeNull();
+    expect(singleReplyTo("<a@fnx.co.il>, <b@fnx.co.il>")).toBeNull();
+  });
+  it("is null when it is not an address", () => {
+    expect(singleReplyTo("not an address")).toBeNull();
   });
 });
