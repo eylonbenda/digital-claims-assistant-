@@ -8,6 +8,8 @@ import type { EmailKind, MatchMethod } from "./types";
 export const HANDLED_NONE = "none";
 /** handled_as for an automatic reply, stored handled at ingest — nothing to decide. */
 export const HANDLED_AUTO = "auto";
+/** handled_as for an inbound email the clerk answered from the claim (no status change). */
+export const HANDLED_REPLIED = "replied";
 
 type MailLike = {
   direction: "outbound" | "inbound";

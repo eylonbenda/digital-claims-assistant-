@@ -59,6 +59,8 @@ export const EMAIL_COPY = {
 
   recipientNotOnClaim: "אפשר לשלוח רק לכתובת שכבר מופיעה בתיק",
   emptyBody: "יש לכתוב את תוכן ההודעה",
+  notSentYet: "אפשר לשלוח מיילים מהתיק רק אחרי שהתביעה נשלחה למבטחת",
+  duplicateSend: "המייל הזה כבר נשלח — רעננו את הדף לפני שליחה נוספת",
 
   sendButton: "שליחה למבטחת",
   confirmTitle: "לשלוח את התיק למבטחת?",
