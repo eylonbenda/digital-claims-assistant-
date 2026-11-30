@@ -4,6 +4,7 @@ import { runEngine } from "@/lib/tasks/runner";
 import { planConfirm } from "@/lib/submission/confirm";
 import { buildSubmission, loadSubmissionSource } from "@/lib/submission/build";
 import { effectiveHandling } from "@/lib/handling/effective";
+import { downloadClaimFiles } from "@/lib/email/claim-files";
 import { emailConfig } from "@/lib/email/config";
 import { EMAIL_COPY } from "@/lib/email/copy";
 import { sendEmail } from "@/lib/email/provider";
@@ -11,18 +12,10 @@ import { planSend } from "@/lib/email/send";
 import { reportError, serverError } from "@/lib/observability/report";
 
 const WHERE = "/api/claims/[id]/submission/send";
-const BUCKET = "claim-docs";
 const ALREADY_SENT = "התביעה כבר סומנה כנשלחה";
 
 // Downloading the packet and handing it to the provider can take a while.
 export const maxDuration = 60;
-
-// The attachment's name in the insurer's mailbox: the Hebrew label the clerk saw,
-// with the stored file's extension.
-function attachmentName(label: string, storagePath: string): string {
-  const ext = storagePath.match(/\.([A-Za-z0-9]{1,8})$/)?.[0].toLowerCase() ?? "";
-  return `${label.replace(/[\\/:*?"<>|\r\n]+/g, " ").trim() || "file"}${ext}`;
-}
 
 // POST /api/claims/[id]/submission/send
 // Body: { recipient: string, insurerKey?: string, confirmed: true }
@@ -94,18 +87,12 @@ export async function POST(
   if ("error" in confirm) return Response.json({ error: confirm.error }, { status: 400 });
 
   const svc = createServiceClient();
-  const attachments: { filename: string; content: Uint8Array }[] = [];
-  for (const a of submission!.attachments) {
-    const { data, error } = await svc.storage.from(BUCKET).download(a.storagePath);
-    if (error || !data) {
-      await reportError(WHERE, error ?? new Error("attachment missing"), { claimId: id });
-      return Response.json({ error: EMAIL_COPY.attachmentMissing }, { status: 500 });
-    }
-    attachments.push({
-      filename: attachmentName(a.label, a.storagePath),
-      content: new Uint8Array(await data.arrayBuffer()),
-    });
+  const downloaded = await downloadClaimFiles(svc, submission!.attachments);
+  if ("missing" in downloaded) {
+    await reportError(WHERE, downloaded.error, { claimId: id });
+    return Response.json({ error: EMAIL_COPY.attachmentMissing }, { status: 500 });
   }
+  const attachments = downloaded.files.map(({ filename, content }) => ({ filename, content }));
 
   const plan = planSend({ ...planInput, sizes: attachments.map((a) => a.content.byteLength) });
   if ("error" in plan) return Response.json({ error: plan.error }, { status: 400 });

@@ -1,8 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { runEngine } from "@/lib/tasks/runner";
+import { applyHandlingPlan } from "@/lib/handling/persist";
 import { planHandlingUpdate } from "@/lib/handling/apply";
-import { reportError, serverError } from "@/lib/observability/report";
+import { serverError } from "@/lib/observability/report";
 import type { ClaimType } from "@/lib/tasks/types";
 
 // PATCH /api/claims/[id]/handling
@@ -71,108 +71,29 @@ export async function PATCH(
     emailId = (email?.id as string | undefined) ?? null;
   }
 
-  const update: Record<string, unknown> = { ...plan.update };
-  if (plan.summaryPatch) {
-    const summary = (claim.summary_json as Record<string, unknown> | null) ?? {};
-    const prevHandling = (summary.handling as Record<string, unknown> | undefined) ?? {};
-    update.summary_json = {
-      ...summary,
-      handling: { ...prevHandling, ...(plan.summaryPatch.handling as Record<string, unknown>) },
-    };
-  }
-  if (plan.milestoneTick || plan.milestoneUntick) {
-    const state = (claim.checklist_state as Record<string, boolean> | null) ?? {};
-    update.checklist_state = {
-      ...state,
-      ...(plan.milestoneTick ? { [plan.milestoneTick]: true } : {}),
-      ...(plan.milestoneUntick ? { [plan.milestoneUntick]: false } : {}),
-    };
-  }
-
-  // Compare-and-set on the handling status we validated against (Review-Focus 1):
-  // a concurrent transition makes this match 0 rows → 409, never a blind overwrite.
-  let q = svc.from("claims").update(update, { count: "exact" }).eq("id", id);
-  q =
-    claim.handling_status === null
-      ? q.is("handling_status", null)
-      : q.eq("handling_status", claim.handling_status);
-  const { error, count } = await q;
-  if (error) return serverError("/api/claims/[id]/handling", error, { claimId: id });
-  if (!count) {
-    return Response.json(
-      { error: "הסטטוס השתנה בינתיים — רעננו ונסו שוב" },
-      { status: 409 },
-    );
-  }
-
-  await svc.from("claim_events").insert({
-    claim_id: id,
-    type: plan.event.type,
-    payload_json: emailId ? { ...plan.event.payload, email_id: emailId } : plan.event.payload,
-  });
-
-  // The transition stands even if this fails (e.g. migration 015 not applied yet):
-  // the worst case is an email that keeps asking for a status it already produced.
-  if (emailId) {
-    const { error: handledErr } = await svc
-      .from("claim_emails")
-      .update({ handled_at: new Date().toISOString(), handled_as: plan.update.handling_status })
-      .eq("id", emailId);
-    if (handledErr) await reportError("/api/claims/[id]/handling", handledErr, { claimId: id, step: "email_handled" });
-  }
-
-  // A reverted send leaves its follow-up task moot — close open ones so the
-  // dashboard doesn't chase an insurer that never received the claim.
-  if (plan.completeFollowUps) {
-    await svc
-      .from("tasks")
-      .update({ status: "done", completed_at: new Date().toISOString() })
-      .eq("claim_id", id)
-      .neq("status", "done")
-      .like("key", "follow\\_up\\_%");
-  }
-
-  // Each status has its own next step and date: swap the follow-up task for it.
-  // Complete-then-insert, so the one-open-task-per-key index is never violated.
-  if (plan.followUp) {
-    const done = { status: "done", completed_at: new Date().toISOString() };
-    await svc.from("tasks").update(done)
-      .eq("claim_id", id).eq("key", plan.followUp.key).neq("status", "done");
-    const { error: taskError } = await svc.from("tasks").insert({
-      claim_id: id,
-      key: plan.followUp.key,
-      title: plan.followUp.title,
-      track: claim.claim_type,
-      due_at: plan.followUp.due_at,
-      source: "template",
-    });
-    if (taskError && taskError.code !== "23505") {
-      console.error("follow-up task failed:", plan.followUp.key, taskError);
+  const result = await applyHandlingPlan(
+    svc,
+    {
+      id,
+      handling_status: (claim.handling_status as string | null) ?? null,
+      checklist_state: (claim.checklist_state as Record<string, boolean> | null) ?? null,
+      claim_type: claim.claim_type as ClaimType,
+      status: claim.status as string,
+      summary_json: claim.summary_json,
+    },
+    plan,
+    { emailId },
+  );
+  if (!result.ok) {
+    if ("conflict" in result) {
+      return Response.json(
+        { error: "הסטטוס השתנה בינתיים — רעננו ונסו שוב" },
+        { status: 409 },
+      );
     }
+    return serverError("/api/claims/[id]/handling", result.error, { claimId: id });
   }
-
-  // A manually closed claim has nothing left to do: its engine tasks would
-  // otherwise stay open forever (the engine never runs again on it).
-  if (plan.completeTemplateTasks) {
-    await svc
-      .from("tasks")
-      .update({ status: "done", completed_at: new Date().toISOString() })
-      .eq("claim_id", id)
-      .eq("source", "template")
-      .neq("status", "done");
-  }
-
-  let status: string = claim.status as string;
-  if (plan.update.status === "closed") status = "closed";
-  const milestoneEvent = plan.milestoneTick
-    ? { key: plan.milestoneTick, done: true }
-    : plan.milestoneUntick
-      ? { key: plan.milestoneUntick, done: false }
-      : null;
-  if (milestoneEvent) {
-    const engine = await runEngine(id, { type: "milestone_ticked", ...milestoneEvent });
-    if (engine) status = engine.status;
-  }
+  const status = result.status;
 
   return Response.json({
     ok: true,

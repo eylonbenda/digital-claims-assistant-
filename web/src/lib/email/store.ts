@@ -6,6 +6,11 @@ import type { MatchMethod } from "./types";
 
 const BUCKET = "claim-docs";
 
+// PostgREST says PGRST204 for a column missing from its schema cache; Postgres says 42703.
+function isMissingColumn(error: { code?: string; message?: string }): boolean {
+  return error.code === "PGRST204" || error.code === "42703" || /column .* does not exist/i.test(error.message ?? "");
+}
+
 /** Records the mailbox-copy outcome on a stored email. Throws on error (before 017: missing column). */
 export function supabaseForwardStore(svc: SupabaseClient) {
   return {
@@ -68,7 +73,16 @@ export function supabaseEmailStore(svc: SupabaseClient): EmailStore {
     },
     async insertEmail(row) {
       const { error } = await svc.from("claim_emails").insert(row);
-      if (error) throw error;
+      if (!error) return;
+      // Before migration 018 the reply_to / references columns do not exist; storing
+      // the message matters more than keeping them, so retry without the two fields.
+      if (isMissingColumn(error)) {
+        const { reply_to: _replyTo, references: _references, ...legacy } = row;
+        const retry = await svc.from("claim_emails").insert(legacy);
+        if (retry.error) throw retry.error;
+        return;
+      }
+      throw error;
     },
     async insertAttachments(rows) {
       const { error } = await svc.from("claim_email_attachments").insert(rows);

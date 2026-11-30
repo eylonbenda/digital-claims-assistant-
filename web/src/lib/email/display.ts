@@ -114,7 +114,12 @@ const REPLY_PREFIX = /^\s*((re|fw|fwd|aw|השב|העבר|תשובה)\s*:\s*)+/i;
 // CRM:…"). It must contain a letter: an all-digit "— 12345678" is a licence plate.
 const SHORT_ID = /\s*—\s*(?=[0-9]*[a-f])[0-9a-f]{8}(?![0-9a-z])/gi;
 
+/** The subject without its leading RE:/FW: chain. */
+export function stripReplyPrefix(subject: string): string {
+  return subject.replace(REPLY_PREFIX, "");
+}
+
 /** A subject for reading: no RE:/FW: chain, no claim id (it scrambles RTL text). */
 export function displaySubject(subject: string): string {
-  return subject.replace(REPLY_PREFIX, "").replace(SHORT_ID, "").trim();
+  return stripReplyPrefix(subject).replace(SHORT_ID, "").trim();
 }

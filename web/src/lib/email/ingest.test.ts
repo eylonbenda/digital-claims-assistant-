@@ -53,7 +53,7 @@ function fakeStore(over: Partial<EmailStore> = {}): Fake {
 
 function email(over: Partial<InboundEmail> = {}): InboundEmail {
   return {
-    providerId: "prov-1", messageId: "<m1@fnx.co.il>", inReplyTo: null, references: [],
+    providerId: "prov-1", messageId: "<m1@fnx.co.il>", inReplyTo: null, replyTo: null, references: [],
     from: "Dana <dana@fnx.co.il>", to: ["cohen@in.example.com"], cc: [],
     subject: "RE: תביעת נזקי רכוש — 6e7e3dc4", text: "קיבלנו.", headers: {}, attachments: [],
     ...over,
@@ -243,5 +243,27 @@ describe("ingestInbound", () => {
     const store = fakeStore();
     await ingestInbound(email(), store, opts);
     expect(store.emails[0].handled_at).toBeUndefined();
+  });
+});
+
+describe("ingestInbound: Reply-To and References", () => {
+  it("stores the sender's Reply-To and References", async () => {
+    const store = fakeStore();
+    await ingestInbound(
+      email({ replyTo: '"דנה" <Dana@FNX.co.il>', references: ["<a@x>", "<b@x>"] }),
+      store, { inboundDomain: DOMAIN, insurerDomains: ["fnx.co.il"] },
+    );
+    expect(store.emails[0].reply_to).toBe("dana@fnx.co.il");
+    expect(store.emails[0].references).toEqual(["<a@x>", "<b@x>"]);
+  });
+
+  it("drops a multi-address Reply-To", async () => {
+    const store = fakeStore();
+    await ingestInbound(
+      email({ replyTo: "a@fnx.co.il, b@fnx.co.il" }),
+      store, { inboundDomain: DOMAIN, insurerDomains: ["fnx.co.il"] },
+    );
+    expect(store.emails[0].reply_to).toBeNull();
+    expect(store.emails[0].references).toBeNull();
   });
 });

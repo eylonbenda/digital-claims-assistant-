@@ -29,6 +29,7 @@ export const EMAIL_COPY = {
   actionFailed: "העדכון נכשל — נסו שוב",
   handledAs: "עודכן לפי המייל:",
   handledNone: "סומן: אין שינוי בסטטוס",
+  handledReplied: "נענה",
   evidenceFromEmail: "מהמייל",
   evidenceOther: "קובץ אחר",
 
@@ -57,6 +58,24 @@ export const EMAIL_COPY = {
   inlineImages: (n: number) => (n === 1 ? "תמונה מגוף המייל (לוגו / חתימה)" : `${n} תמונות מגוף המייל (לוגו / חתימה)`),
   showSent: "הצגת המייל שנשלח",
 
+  recipientNotOnClaim: "אפשר לשלוח רק לכתובת שכבר מופיעה בתיק",
+  emptyBody: "יש לכתוב את תוכן ההודעה",
+  bodyTooLong: "תוכן ההודעה ארוך מדי",
+  notSentYet: "אפשר לשלוח מיילים מהתיק רק אחרי שהתביעה נשלחה למבטחת",
+  documentNotOnClaim: "אחד הקבצים שנבחרו לא שייך לתיק",
+  duplicateSend:"ייתכן שהמייל כבר נשלח — רעננו את הדף ובדקו בהתכתבות לפני שליחה נוספת",
+
+  // Reply / new email from the claim timeline (spec 2026-11-30-reply-from-claim).
+  reply: "השב",
+  newEmail: "מייל חדש למבטחת",
+  replyToLabel: "השבה ל",
+  bodyLabel: "תוכן ההודעה",
+  filesFromClaim: "קבצים מהתיק:",
+  completionsSent: 'ההשלמות נשלחו — להחזיר ל"נשלחה למבטחת"',
+  send: "שליחה",
+  close: "סגירה",
+  completionsSkipped: "המייל נשלח, אבל הסטטוס השתנה בינתיים ולא עודכן",
+
   sendButton: "שליחה למבטחת",
   confirmTitle: "לשלוח את התיק למבטחת?",
   confirmTo: "אל",
@@ -71,6 +90,8 @@ export const EMAIL_COPY = {
   sentDone: "התיק נשלח למבטחת",
   sendFailed: "השליחה נכשלה — המייל לא נשלח. נסו שוב",
   sentNotRecorded: "המייל נשלח, אך הסימון בתיק נכשל — סמנו כנשלח תחת ״שליחה ידנית״",
+  claimSendNotRecorded: "המייל נשלח, אך לא נרשם בתיק — אין לשלוח שוב",
+  claimSendUncertain: "ייתכן שהשליחה לא הושלמה — נסו שוב מהטופס הזה (לא תישלח הודעה כפולה)",
   attachmentMissing: "אחד הקבצים לא נמצא באחסון — המייל לא נשלח",
   manualTitle: "שליחה ידנית",
 

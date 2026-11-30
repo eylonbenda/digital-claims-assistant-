@@ -45,6 +45,9 @@ import type { TimelineEvent } from "@/lib/email/timeline";
 import { bundledIn } from "@/lib/claims/shared-files";
 import { loadClaimEmails, loadEmailFeature } from "@/lib/email/load";
 import { isPendingEmail } from "@/lib/email/pending";
+import { addressOf } from "@/lib/email/classify";
+import { allowedRecipients } from "@/lib/email/compose-send";
+import { docLabel } from "@/lib/claims/doc-labels";
 
 const BUCKET = "claim-docs";
 const SIGNED_TTL = 60 * 60; // 1h — agent viewing session
@@ -414,6 +417,40 @@ export default async function ClaimDetailPage({
         .in("type", ["submission_confirmed", "handling_changed"])
     : { data: null };
   const timelineEvents = (timelineEventRows ?? []) as TimelineEvent[];
+  // Compose (reply / new email): the addresses already on the claim — the same set the
+  // send route enforces — and the files the clerk can attach (the server enforces the size budget).
+  const confirmedRecipients = timelineEventRows
+    ? [...timelineEventRows]
+        .filter((e) => e.type === "submission_confirmed")
+        .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
+        .flatMap((e) => {
+          const rec = (e.payload_json as { recipient?: unknown } | null)?.recipient;
+          return typeof rec === "string" ? [rec] : [];
+        })
+    : [];
+  const composeRecipients = [...allowedRecipients(claimEmails, confirmedRecipients)];
+  const lastOutboundTo = claimEmails
+    .filter((e) => e.direction === "outbound" && e.to_addrs[0] && !e.delivery_failed)
+    .sort((a, b) => b.received_at.localeCompare(a.received_at))[0]?.to_addrs[0];
+  const composeDefaultRecipient = (() => {
+    const a = lastOutboundTo ?? confirmedRecipients[confirmedRecipients.length - 1];
+    return a ? addressOf(a).toLowerCase() : null;
+  })();
+  const composeDocuments = (() => {
+    const perType = new Map<string, number>();
+    (rows ?? []).forEach((d) => perType.set(d.type as string, (perType.get(d.type as string) ?? 0) + 1));
+    const seen = new Map<string, number>();
+    return (rows ?? []).map((d) => {
+      const type = d.type as string;
+      const n = perType.get(type)!;
+      const i = (seen.get(type) ?? 0) + 1;
+      seen.set(type, i);
+      return {
+        id: d.id as string,
+        label: n > 1 ? `${docLabel(type)} (${i}/${n})` : docLabel(type),
+      };
+    });
+  })();
   // The insurer the claim was sent to: the client's own on own_policy, the at-fault one otherwise.
   const sentToKey =
     claim.claim_type === "own_policy"
@@ -599,6 +636,10 @@ export default async function ClaimDetailPage({
                   claimClosed={claim.status === "closed"}
                   demandAmount={amounts?.demand_amount ?? null}
                   paidSoFar={amounts?.paid_amount ?? null}
+                  documents={composeDocuments}
+                  recipients={composeRecipients}
+                  defaultRecipient={composeDefaultRecipient}
+                  ccLabel={emailFeature?.claimsMailbox ?? null}
                 />
               )}
 
@@ -685,6 +726,10 @@ export default async function ClaimDetailPage({
                   claimClosed={claim.status === "closed"}
                   demandAmount={amounts?.demand_amount ?? null}
                   paidSoFar={amounts?.paid_amount ?? null}
+                  documents={composeDocuments}
+                  recipients={composeRecipients}
+                  defaultRecipient={composeDefaultRecipient}
+                  ccLabel={emailFeature?.claimsMailbox ?? null}
                 />
               )}
 

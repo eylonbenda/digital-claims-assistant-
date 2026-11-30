@@ -8,6 +8,8 @@ import type { EmailKind, MatchMethod } from "./types";
 export const HANDLED_NONE = "none";
 /** handled_as for an automatic reply, stored handled at ingest — nothing to decide. */
 export const HANDLED_AUTO = "auto";
+/** handled_as for an inbound email the clerk answered from the claim (no status change). */
+export const HANDLED_REPLIED = "replied";
 
 type MailLike = {
   direction: "outbound" | "inbound";
@@ -62,7 +64,10 @@ export function isPendingEmail(
 export function canUnassign(email: { direction: "outbound" | "inbound"; handled_as: string | null }): boolean {
   return (
     email.direction === "inbound" &&
-    (!email.handled_as || email.handled_as === HANDLED_NONE || email.handled_as === HANDLED_AUTO)
+    (!email.handled_as ||
+      email.handled_as === HANDLED_NONE ||
+      email.handled_as === HANDLED_AUTO ||
+      email.handled_as === HANDLED_REPLIED)
   );
 }
 

@@ -83,3 +83,27 @@ export function buildTimeline(
     pendingCount: entries.filter((e) => e.kind === "email" && e.pending).length,
   };
 }
+
+/**
+ * A key per item that survives a refresh: emails by id, status changes by time and
+ * target (the n-th identical one gets a suffix), a gap by the item it precedes. Index
+ * keys would let an open compose form attach to another bubble when the list shifts.
+ */
+export function timelineKeys(items: TimelineItem[]): string[] {
+  const seen = new Map<string, number>();
+  const base = items.map((it) => {
+    if (it.kind === "email") return `email-${it.email.id}`;
+    if (it.kind === "status") {
+      const k = `status-${it.at}-${it.to}`;
+      const n = seen.get(k) ?? 0;
+      seen.set(k, n + 1);
+      return n ? `${k}-${n}` : k;
+    }
+    return "";
+  });
+  return base.map((k, i) => {
+    if (items[i].kind !== "gap") return k;
+    const next = base.slice(i + 1).find(Boolean);
+    return next ? `gap-before-${next}` : "gap-end";
+  });
+}

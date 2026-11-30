@@ -20,9 +20,18 @@ export type OutgoingEmail = {
   text: string;
   headers?: Record<string, string>;
   attachments?: { filename: string; content: Uint8Array }[];
+  // Sent as Resend's Idempotency-Key (kept 24h): a retry with the same key and the
+  // same payload returns the first send instead of sending again.
+  idempotencyKey?: string;
 };
 
-/** Sends one message. Throws when the provider refuses it — nothing was sent. */
+/**
+ * The provider already holds a request with this idempotency key (still in flight,
+ * or done with another payload). Not "nothing was sent": an earlier attempt may have.
+ */
+export class DuplicateSendError extends Error {}
+
+/** Sends one message. Throws when the provider refuses it: nothing was sent, except on DuplicateSendError. */
 export async function sendEmail(cfg: EmailConfig, email: OutgoingEmail): Promise<{ providerId: string }> {
   const { data, error } = await new Resend(cfg.apiKey).emails.send({
     from: email.from,
@@ -35,7 +44,10 @@ export async function sendEmail(cfg: EmailConfig, email: OutgoingEmail): Promise
     ...(email.attachments?.length
       ? { attachments: email.attachments.map((a) => ({ filename: a.filename, content: Buffer.from(a.content) })) }
       : {}),
-  });
+  }, email.idempotencyKey ? { idempotencyKey: email.idempotencyKey } : undefined);
+  if (error?.name === "invalid_idempotent_request" || error?.name === "concurrent_idempotent_requests") {
+    throw new DuplicateSendError(`email send refused as a duplicate: ${error.message}`);
+  }
   if (error || !data) throw new Error(`email send failed: ${error?.message ?? "no response"}`);
   return { providerId: data.id };
 }
@@ -87,6 +99,7 @@ export async function readInbound(cfg: EmailConfig, event: ProviderEvent): Promi
     providerId: id,
     messageId: data.message_id || null,
     inReplyTo: headers["in-reply-to"]?.trim() || null,
+    replyTo: headers["reply-to"]?.trim() || null,
     references: splitRefs(headers["references"]),
     from: data.from,
     to: data.to ?? [],
