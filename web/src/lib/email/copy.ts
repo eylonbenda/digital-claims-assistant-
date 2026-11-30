@@ -64,6 +64,17 @@ export const EMAIL_COPY = {
   documentNotOnClaim: "אחד הקבצים שנבחרו לא שייך לתיק",
   duplicateSend:"ייתכן שהמייל כבר נשלח — רעננו את הדף ובדקו בהתכתבות לפני שליחה נוספת",
 
+  // Reply / new email from the claim timeline (spec 2026-11-30-reply-from-claim).
+  reply: "השב",
+  newEmail: "מייל חדש למבטחת",
+  replyTo: (who: string) => `השבה ל${who}`,
+  filesFromClaim: "קבצים מהתיק:",
+  completionsSent: 'ההשלמות נשלחו — להחזיר ל"נשלחה למבטחת"',
+  send: "שליחה",
+  close: "סגירה",
+  overBudgetWarn: "הקבצים שנבחרו גדולים מ־20MB",
+  completionsSkipped: "המייל נשלח, אבל הסטטוס השתנה בינתיים ולא עודכן",
+
   sendButton: "שליחה למבטחת",
   confirmTitle: "לשלוח את התיק למבטחת?",
   confirmTo: "אל",

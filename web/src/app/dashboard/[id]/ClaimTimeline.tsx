@@ -10,6 +10,8 @@ import { ForwardNote } from "../inbox/ForwardNote";
 import EmailActions from "./EmailActions";
 import TimelineExpand from "./TimelineExpand";
 import UnassignEmail from "./UnassignEmail";
+import { ComposeLauncher, type ComposeDocument } from "./ComposeEmail";
+import { replyRecipient, replySubject } from "@/lib/email/compose-send";
 
 type Props = {
   emails: EmailRow[];
@@ -21,6 +23,10 @@ type Props = {
   claimClosed: boolean;
   demandAmount?: number | null;
   paidSoFar?: number | null;
+  documents: ComposeDocument[];
+  recipients: string[];
+  defaultRecipient: string | null;
+  ccLabel: string | null;
 };
 
 // The claim's correspondence as a conversation, oldest first: what we sent on one
@@ -42,6 +48,17 @@ export default function ClaimTimeline(p: Props) {
         effective={p.handlingEffective}
         demandAmount={p.demandAmount}
         paidSoFar={p.paidSoFar}
+      />
+    ) : null;
+
+  const compose = { claimId: p.claimId, documents: p.documents, showCompletions: p.handlingEffective === "docs_requested", ccLabel: p.ccLabel };
+  // Reply to an insurer-side email; only once the claim has gone out.
+  const replyButton = (e: EmailRow) =>
+    p.handlingEffective ? (
+      <ComposeLauncher
+        {...compose}
+        label={C.reply}
+        mode={{ replyTo: { emailId: e.id, to: replyRecipient(e), subject: replySubject(e.subject ?? "") } }}
       />
     ) : null;
 
@@ -139,6 +156,7 @@ export default function ClaimTimeline(p: Props) {
             {own && <p className="mt-2 whitespace-pre-wrap break-words text-xs text-muted" dir="auto">{own}</p>}
           </details>
           <ForwardNote status={e.forward_status} />
+          <div className="mt-2">{replyButton(e)}</div>
           {(canAct || unassign) && (
             <div className="mt-2">
               <TimelineExpand label={canAct ? C.autoUpdateAnyway : C.unassign} align="start">
@@ -202,10 +220,11 @@ export default function ClaimTimeline(p: Props) {
           </p>
         )}
         <EmailAttachments attachments={e.attachments} body={e.text_body} />
-        {(item.pending || handledNote || unassign) && (
+        {(item.pending || handledNote || unassign || p.handlingEffective) && (
           <div className="mt-3 space-y-2 border-t border-line pt-3">
             {item.pending && actions(e)}
             {handledNote && <p className="text-xs text-muted">{handledNote}</p>}
+            {replyButton(e)}
             {unassign}
           </div>
         )}
@@ -226,6 +245,15 @@ export default function ClaimTimeline(p: Props) {
           <span className="mr-2 text-sm font-medium text-amber-700">· {C.pendingCount(pendingCount)}</span>
         )}
       </h2>
+      {p.handlingEffective && (
+        <div className="mb-3">
+          <ComposeLauncher
+            {...compose}
+            label={C.newEmail}
+            mode={{ new: { recipients: p.recipients, defaultRecipient: p.defaultRecipient } }}
+          />
+        </div>
+      )}
       <div className="space-y-3">
         {hidden.length > 0 && (
           <TimelineExpand label={C.showEarlier(hiddenEntries)}>
