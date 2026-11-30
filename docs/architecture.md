@@ -147,7 +147,8 @@ claim_emails    (id, agent_id → agents, claim_id → claims (nullable),
                  direction, kind, provider_id (unique), message_id, in_reply_to,
                  from_addr, to_addrs[], cc_addrs[], subject, text_body,
                  match_method, attachments_dropped, delivery_failed, received_at,
-                 handled_at, handled_as)
+                 handled_at, handled_as, forward_status, forward_at,
+                 reply_to, references[])
                  -- email sent to insurers and what comes back (migration 013, email
                  --   relay phase 1). direction: outbound | inbound · kind: business |
                  --   insurer | other · claim_id null = not yet filed on a claim ·
@@ -163,6 +164,10 @@ claim_emails    (id, agent_id → agents, claim_id → claims (nullable),
                  --   'none'; 'auto' = an automatic reply, stored handled at ingest
                  --   (no migration — handled_as is free text). Pre-migration-015
                  --   inbound rows backfilled to 'none'.
+                 --   reply_to / references (migration 018): the insurer's single Reply-To
+                 --   and References chain, stored at ingest so a reply from the claim
+                 --   goes to where the insurer asked and threads; reads fail soft
+                 --   before 018. 'replied' ("נענה") is also a handled_as value.
                  -- RLS: agent reads own via agent_id, writes service-role only
 claim_email_attachments (id, email_id → claim_emails, filename, mime,
                  size_bytes, storage_path)
