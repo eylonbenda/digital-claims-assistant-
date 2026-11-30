@@ -45,3 +45,40 @@ export async function supersedeOthers(
     return [];
   }
 }
+
+/**
+ * The files `replacerIds` had replaced come back into force: a misfiled upload that
+ * is retyped away or deleted must not leave the real document hidden (call before a
+ * delete — the foreign key clears superseded_by). Never throws; returns the ids restored.
+ */
+export async function restoreReplacedBy(
+  svc: SupabaseClient,
+  input: { claimId: string; replacerIds: string[]; where: string },
+): Promise<string[]> {
+  if (!input.replacerIds.length) return [];
+  try {
+    const { data, error } = await svc
+      .from("claim_documents")
+      .update({ superseded_at: null, superseded_by: null })
+      .eq("claim_id", input.claimId)
+      .in("superseded_by", input.replacerIds)
+      .select("id, uploaded_at");
+    if (error) {
+      await reportError(input.where, error, { claimId: input.claimId, step: "restore replaced" });
+      return [];
+    }
+    const ids = ((data ?? []) as Replaced[]).map((d) => d.id);
+    if (ids.length) {
+      const { error: evErr } = await svc.from("claim_events").insert({
+        claim_id: input.claimId,
+        type: "document_restored",
+        payload_json: { ids, replacer_removed: input.replacerIds },
+      });
+      if (evErr) await reportError(input.where, evErr, { claimId: input.claimId, step: "restore event" });
+    }
+    return ids;
+  } catch (err) {
+    await reportError(input.where, err, { claimId: input.claimId, step: "restore replaced" });
+    return [];
+  }
+}

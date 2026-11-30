@@ -63,7 +63,14 @@ vi.mock("@/lib/supabase/service", () => ({
 
 const runEngine = vi.fn(async () => null);
 const supersedeOthers = vi.fn(async (..._a: unknown[]) => [] as { id: string; uploaded_at: string }[]);
-vi.mock("@/lib/claims/replace", () => ({ supersedeOthers: (...a: unknown[]) => supersedeOthers(...a) }));
+const restoreReplacedBy = vi.fn(async (_svc: unknown, a: { replacerIds: string[] }) => {
+  state.writes.push(`restore replaced-by ${a.replacerIds.join(",")}`);
+  return [] as string[];
+});
+vi.mock("@/lib/claims/replace", () => ({
+  supersedeOthers: (...a: unknown[]) => supersedeOthers(...a),
+  restoreReplacedBy: (...a: [unknown, { replacerIds: string[] }]) => restoreReplacedBy(...a),
+}));
 vi.mock("@/lib/tasks/runner", () => ({ runEngine: (...a: unknown[]) => runEngine(...(a as [])) }));
 vi.mock("@/lib/observability/report", () => ({
   reportError: async () => {},
@@ -84,6 +91,21 @@ beforeEach(() => {
   state.writes = [];
   runEngine.mockClear();
   supersedeOthers.mockClear();
+  restoreReplacedBy.mockClear();
+});
+
+describe("a misfiled replacement corrected or removed brings the old file back", () => {
+  it("retyping a file away from its type restores what it replaced, first", async () => {
+    state.doc = { id: "d1", type: "vehicle_reg", storage_path: "c1/vehicle_reg/1.jpg", uploaded_at: "2026-11-30T10:00:00Z" };
+    expect((await patch({ type: "car_photo" })).status).toBe(200);
+    expect(state.writes[0]).toBe("restore replaced-by d1");
+  });
+
+  it("deleting a file restores what it (or a filing on it) replaced, before the rows go", async () => {
+    state.doc = { id: "d1", type: "vehicle_reg", storage_path: "c1/vehicle_reg/1.jpg", uploaded_at: "2026-11-30T10:00:00Z" };
+    expect((await DELETE(new Request("http://x"), ctx)).status).toBe(200);
+    expect(state.writes.slice(0, 2)).toEqual(["restore replaced-by d1", "delete claim_documents d1"]);
+  });
 });
 
 describe("PATCH — retype replaces", () => {
@@ -102,6 +124,7 @@ describe("DELETE /api/claims/[id]/documents/[docId]", () => {
     const res = await DELETE(new Request("http://x"), ctx);
     expect(res.status).toBe(200);
     expect(state.writes).toEqual([
+      "restore replaced-by d1",
       "delete claim_documents d1",
       "remove c1/drivers_license/1.jpg",
       "insert claim_events document_deleted drivers_license",
@@ -114,6 +137,7 @@ describe("DELETE /api/claims/[id]/documents/[docId]", () => {
     state.siblings = [{ id: "f1", type: "assessor_fee_invoice", storage_path: path, uploaded_at: "2026-11-28T10:00:09Z" }];
     expect((await DELETE(new Request("http://x"), ctx)).status).toBe(200);
     expect(state.writes).toEqual([
+      "restore replaced-by d1,f1",
       "delete claim_documents d1,f1",
       `remove ${path}`,
       "insert claim_events document_deleted appraiser_report",
@@ -127,6 +151,7 @@ describe("DELETE /api/claims/[id]/documents/[docId]", () => {
     state.siblings = [{ id: "r1", type: "appraiser_report", storage_path: path, uploaded_at: "2026-11-28T10:00:00Z" }];
     expect((await DELETE(new Request("http://x"), ctx)).status).toBe(200);
     expect(state.writes).toEqual([
+      "restore replaced-by d1",
       "delete claim_documents d1",
       "insert claim_events document_deleted assessor_fee_invoice",
     ]);
@@ -156,6 +181,7 @@ describe("PATCH /api/claims/[id]/documents/[docId]", () => {
     const res = await patch({ type: "vehicle_reg" });
     expect(res.status).toBe(200);
     expect(state.writes).toEqual([
+      "restore replaced-by d1",
       "update claim_documents vehicle_reg",
       "insert claim_events document_retyped",
     ]);

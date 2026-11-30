@@ -14,12 +14,20 @@ export function supersededDocuments<Q extends { not(column: string, operator: st
   return q.not("superseded_at", "is", null);
 }
 
-/** Files whose claim_documents reads legitimately see every row, replaced ones included. */
-export const ACTIVE_DOCS_ALLOW: { file: string; reason: string }[] = [
+/**
+ * Files whose claim_documents reads legitimately see every row, replaced ones
+ * included — with the exact number of such reads, so a new one still fails the guard.
+ */
+export const ACTIVE_DOCS_ALLOW: { file: string; reads: number; reason: string }[] = [
   {
     file: "app/api/claims/[id]/documents/[docId]/route.ts",
+    reads: 2,
     reason: "PATCH loads its target whatever its state; DELETE needs every row on the path for deletionPlan",
   },
-  { file: "app/api/claims/[id]/route.ts", reason: "deleting a claim removes every stored object, replaced ones too" },
-  { file: "app/api/claims/[id]/documents/[docId]/restore/route.ts", reason: "restores a replaced row, read by id whatever its state" },
+  { file: "app/api/claims/[id]/route.ts", reads: 1, reason: "deleting a claim removes every stored object, replaced ones too" },
+  {
+    file: "app/api/claims/[id]/documents/[docId]/restore/route.ts",
+    reads: 1,
+    reason: "restores a replaced row, read by id whatever its state",
+  },
 ];

@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 
 const reportError = vi.fn();
 vi.mock("@/lib/observability/report", () => ({ reportError }));
-const { supersedeOthers } = await import("./replace");
+const { restoreReplacedBy, supersedeOthers } = await import("./replace");
 
 type Call = { table: string; op: string; args: unknown[]; filters: unknown[][] };
 
@@ -16,7 +16,7 @@ function fakeSvc(opts: { updated?: { id: string; uploaded_at: string }[]; update
       calls.push(call);
       const q: Record<string, unknown> = {};
       for (const op of ["update", "insert"]) q[op] = (...args: unknown[]) => ((call.op = op), (call.args = args), q);
-      for (const f of ["eq", "is", "neq", "select"]) q[f] = (...args: unknown[]) => (call.filters.push([f, ...args]), q);
+      for (const f of ["eq", "is", "neq", "in", "select"]) q[f] = (...args: unknown[]) => (call.filters.push([f, ...args]), q);
       q.then = (res: (v: unknown) => unknown) =>
         Promise.resolve(
           call.op === "update"
@@ -76,5 +76,41 @@ describe("supersedeOthers", () => {
     await supersedeOthers(svc, input);
     expect(calls.filter((c) => c.op === "update")).toHaveLength(1);
     expect(calls[0].filters).toContainEqual(["eq", "type", "vehicle_reg"]);
+  });
+});
+
+describe("restoreReplacedBy", () => {
+  const args = { claimId: "c1", replacerIds: ["n1"], where: "/test" };
+
+  it("brings back what the removed or retyped file had replaced", async () => {
+    const { svc, calls } = fakeSvc({ updated: [OLD] });
+    expect(await restoreReplacedBy(svc, args)).toEqual(["o1"]);
+    const upd = calls.find((c) => c.op === "update")!;
+    expect(upd.args[0]).toEqual({ superseded_at: null, superseded_by: null });
+    expect(upd.filters).toEqual(
+      expect.arrayContaining([["eq", "claim_id", "c1"], ["in", "superseded_by", ["n1"]]]),
+    );
+    const ev = calls.find((c) => c.op === "insert")!;
+    expect(ev.args[0]).toEqual({
+      claim_id: "c1", type: "document_restored", payload_json: { ids: ["o1"], replacer_removed: ["n1"] },
+    });
+  });
+
+  it("nothing it replaced → no event, []", async () => {
+    const { svc, calls } = fakeSvc({ updated: [] });
+    expect(await restoreReplacedBy(svc, args)).toEqual([]);
+    expect(calls.some((c) => c.op === "insert")).toBe(false);
+  });
+
+  it("no ids → no query", async () => {
+    const { svc, calls } = fakeSvc();
+    expect(await restoreReplacedBy(svc, { ...args, replacerIds: [] })).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it("an error is reported and returns []", async () => {
+    const { svc } = fakeSvc({ updateError: { message: "boom" } });
+    expect(await restoreReplacedBy(svc, args)).toEqual([]);
+    expect(reportError).toHaveBeenCalledWith("/test", { message: "boom" }, { claimId: "c1", step: "restore replaced" });
   });
 });

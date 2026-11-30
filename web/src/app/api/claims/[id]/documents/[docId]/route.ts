@@ -6,7 +6,7 @@ import { AGENT_DOC_TYPES } from "@/lib/claims/agent-doc-types";
 import { sniffFileType } from "@/lib/files/sniff";
 import { recordDocAmounts, wantsDocAmounts } from "@/lib/demand/suggest-on-file";
 import { deletionPlan, type FileRow } from "@/lib/claims/shared-files";
-import { supersedeOthers } from "@/lib/claims/replace";
+import { restoreReplacedBy, supersedeOthers } from "@/lib/claims/replace";
 
 export const runtime = "nodejs";
 // Re-filing a document as the appraiser report or fee invoice reads its amounts (bounded at 25s).
@@ -72,6 +72,8 @@ export async function DELETE(_request: Request, { params }: Ctx) {
   const rows = (onPath ?? []) as FileRow[];
   const plan = deletionPlan(doc, rows.some((r) => r.id === doc.id) ? rows : [doc, ...rows]);
 
+  // What these rows replaced comes back before they go (the FK would clear the link).
+  await restoreReplacedBy(svc, { claimId: id, replacerIds: plan.rowIds, where: ROUTE });
   const { error: delErr } = await svc.from("claim_documents").delete().in("id", plan.rowIds);
   if (delErr) return serverError(ROUTE, delErr, { claimId: id, step: "delete row" });
 
@@ -110,6 +112,9 @@ export async function PATCH(request: Request, { params }: Ctx) {
   if (doc.type === type) return Response.json({ ok: true, type, replaced: [] });
 
   const svc = createServiceClient();
+  // Moving away from its type: whatever this file replaced there (a photo misread as
+  // the vehicle licence) comes back into force.
+  await restoreReplacedBy(svc, { claimId: id, replacerIds: [doc.id], where: ROUTE });
   const { error: upErr } = await svc.from("claim_documents").update({ type }).eq("id", doc.id);
   if (upErr) return serverError(ROUTE, upErr, { claimId: id, step: "update type" });
 

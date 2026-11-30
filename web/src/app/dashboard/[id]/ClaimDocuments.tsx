@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { DOC_OPTIONS } from "./AgentDocUpload";
 import { RESTORE, RESTORE_FAILED, replacedSection } from "./replaced-copy";
+import ReplacedNote from "./ReplacedNote";
 
 export type DocView = {
   id: string;
@@ -226,6 +227,8 @@ function DocActions({ claimId, doc }: { claimId: string; doc: DocView }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A retype into a single-file type that already had a file replaced it: say so, with undo.
+  const [replaced, setReplaced] = useState<{ type: string; ids: { id: string }[] } | null>(null);
   const url = `/api/claims/${claimId}/documents/${doc.id}`;
   // A type outside the agent list (shouldn't happen) still shows as selected.
   const options = DOC_OPTIONS.some((o) => o.type === doc.type)
@@ -238,8 +241,12 @@ function DocActions({ claimId, doc }: { claimId: string; doc: DocView }) {
     const res = await fetch(url, init);
     const json = await res.json().catch(() => ({}));
     setBusy(false);
-    if (!res.ok) setError(json.error ?? "שגיאה");
-    else router.refresh();
+    if (!res.ok) {
+      setError(json.error ?? "שגיאה");
+      return;
+    }
+    setReplaced(json.replaced?.length && json.type ? { type: json.type, ids: json.replaced } : null);
+    router.refresh();
   }
 
   function retype(type: string) {
@@ -285,6 +292,7 @@ function DocActions({ claimId, doc }: { claimId: string; doc: DocView }) {
         </button>
       </div>
       {error && <p className="mt-0.5 text-xs text-red-600">{error}</p>}
+      {replaced && <ReplacedNote claimId={claimId} type={replaced.type} replaced={replaced.ids} />}
     </div>
   );
 }

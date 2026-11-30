@@ -62,6 +62,7 @@ Behavior:
 - Retyping a document (PATCH `[docId]`) into a single-file type that already has an active row also replaces. That covers a misclassified upload that the clerk then fixes.
 
 ### Restore
+- When a document is retyped away from its type, or deleted, whatever it replaced is restored automatically (`restoreReplacedBy`, run before the delete). *Added after review:* otherwise fixing a misclassified upload would leave the real document hidden.
 - `POST /api/claims/[id]/documents/[docId]/restore` clears `superseded_at` / `superseded_by` on that row. The newer file stays, so both are now active.
 - The UI then shows both, and the clerk deletes or retypes the one she doesn't want.
 - A `document_restored` event is written.
@@ -91,7 +92,7 @@ Exceptions:
   - If it replaced something, a line appears under it: "החליף את <סוג> הקודם · ביטול". "ביטול" calls restore.
   - Upload errors (415 unsupported type, 413 over 20MB, other) show inline, and the rest of the form keeps its state.
   - After an upload the page refreshes (`router.refresh()`) so the checklist updates. Files uploaded in this form stay listed and checked across the refresh: merge by id.
-- **"קבצים שנוספו לתיק אחרי השליחה"** — active documents with `uploaded_at` later than the claim's first send. That is the earliest `submission_confirmed` event, falling back to `claims.submitted_at`. Unchecked.
+- **"קבצים שנוספו לתיק אחרי השליחה"** — active documents with `uploaded_at` later than the claim's last full submission. That is the latest `submission_confirmed` event, falling back to `claims.submitted_at`. Unchecked.
 - **"קבצים שכבר נשלחו"** — the rest, collapsed by default.
 - On a claim with no send time at all, every file is listed in one list, as today.
 - A file uploaded from the form stays on the claim even if the email is never sent. That is intentional: it is a claim document.
