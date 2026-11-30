@@ -48,8 +48,14 @@ export function replySubject(subject: string): string {
   return REPLY_PREFIX.test(s) ? s : `RE: ${s}`;
 }
 
+// Wrap a Message-ID in <…> unless it already is.
+function bracketed(id: string): string {
+  const t = id.trim();
+  return t.startsWith("<") && t.endsWith(">") ? t : `<${t}>`;
+}
+
 export function replyRecipient(src: ReplySource): string {
-  return src.reply_to ?? addressOf(src.from_addr);
+  return addressOf(src.reply_to ?? src.from_addr).toLowerCase();
 }
 
 export function planClaimEmail(input: {
@@ -84,9 +90,9 @@ export function planClaimEmail(input: {
   const headers: Record<string, string> = { "Message-ID": messageId };
   let inReplyTo: string | null = null;
   if (reply?.message_id) {
-    inReplyTo = reply.message_id;
+    inReplyTo = bracketed(reply.message_id);
     headers["In-Reply-To"] = inReplyTo;
-    headers["References"] = [...(reply.references ?? []), inReplyTo].join(" ");
+    headers["References"] = [...(reply.references ?? []).map(bracketed), inReplyTo].join(" ");
   }
 
   return {

@@ -95,6 +95,17 @@ describe("planClaimEmail", () => {
     expect(b.inReplyTo).toBeNull();
   });
 
+  it("brackets unbracketed ids, never doubles them, and accepts a display-name reply_to", () => {
+    const plan = planClaimEmail({
+      ...base,
+      mode: { reply: { ...src, reply_to: "Claims <claims@fnx.co.il>", message_id: "m3@fnx.co.il", references: ["r1@x", "<r2@x>"] } },
+    });
+    if ("error" in plan) throw new Error(plan.error);
+    expect(plan.to).toBe("claims@fnx.co.il");
+    expect(plan.headers["In-Reply-To"]).toBe("<m3@fnx.co.il>");
+    expect(plan.headers["References"]).toBe("<r1@x> <r2@x> <m3@fnx.co.il>");
+  });
+
   it("builds a new email without threading headers", () => {
     const plan = planClaimEmail({ ...base, mode: { new: { recipient: "Other@fnx.co.il", subject: "נושא חדש" } } });
     if ("error" in plan) throw new Error(plan.error);
