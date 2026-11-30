@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { computeChecklist, satisfiedDocTypes, type ComputedItem } from "@/lib/claims/checklist";
+import { claimFlags, computeChecklist, satisfiedDocTypes, type ComputedItem } from "@/lib/claims/checklist";
 import { effectiveClaimData, type ClaimSummaryJson } from "@/lib/formfill/effective";
 import { formFacts, isRepairPriced, FORM_KIND } from "@/lib/forms/kinds";
 import type { ClaimType } from "@/lib/tasks/types";
@@ -47,8 +47,9 @@ export function buildSubmission(src: SubmissionSource): {
   // generated_forms holds more than the accident notice: only that kind counts as
   // the form; a generated demand form counts as the demand_form document instead.
   const facts = formFacts(forms.map((f) => f.kind), isRepairPriced(formClaimData));
+  const flags = claimFlags(claim);
   const uploadedDocTypes = new Set([
-    ...satisfiedDocTypes(docs.map((d) => ({ type: d.type })), claim.created_at),
+    ...satisfiedDocTypes(docs.map((d) => ({ type: d.type })), claim.created_at, flags.licence_one_side),
     ...facts.generatedDocTypes,
   ]);
   // What the claimant said they would send later (wizard `docsDeferred`).
@@ -62,13 +63,7 @@ export function buildSubmission(src: SubmissionSource): {
     uploadedDocTypes,
     facts.hasAccidentNotice,
     claim.checklist_state ?? {},
-    {
-      theft: !!claim.theft,
-      lien: !!claim.lien,
-      business_use: !!claim.business_use,
-      policy_activated: !!claim.policy_activated,
-      garage_network_rider: !!claim.garage_network_rider,
-    },
+    flags,
     deferredDocTypes,
     claim.created_at,
   );

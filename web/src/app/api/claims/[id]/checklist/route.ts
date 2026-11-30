@@ -5,10 +5,12 @@ import { reportError, serverError } from "@/lib/observability/report";
 import { MILESTONE_EVENT } from "@/lib/claims/milestone-dates";
 import { isSystemMilestone } from "@/lib/handling/transitions";
 import { SYSTEM_MILESTONE_HINT } from "@/lib/handling/copy";
+import { LICENCE_ONE_SIDE_KEY } from "@/lib/claims/checklist";
 
 // PATCH /api/claims/[id]/checklist
 // Body: { key: string, done: boolean }
-// Toggles a milestone tick in claims.checklist_state (jsonb).
+// Toggles a milestone tick in claims.checklist_state (jsonb). Also carries the agent's
+// "one-sided licence" answer (LICENCE_ONE_SIDE_KEY) — a circumstance, not a milestone.
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -59,7 +61,7 @@ export async function PATCH(
   // checklist_state keeps only booleans; the *when* goes to claim_events so the owner
   // report can measure car-in → submitted → paid (see lib/claims/milestone-dates.ts).
   // Only on a real change, so a double click doesn't re-date the milestone.
-  if (changed) {
+  if (changed && body.key !== LICENCE_ONE_SIDE_KEY) {
     const { error: evErr } = await svc.from("claim_events").insert({
       claim_id: id,
       type: MILESTONE_EVENT,
@@ -72,11 +74,14 @@ export async function PATCH(
 
   // Status transitions + task spawn/complete now live in the task engine
   // (forward-only; payment_received still closes the claim — engine rule).
-  const engine = await runEngine(id, {
-    type: "milestone_ticked",
-    key: body.key,
-    done: body.done,
-  });
+  // The licence answer changes which documents are missing, not where the claim
+  // stands: re-evaluate the document tasks without advancing the status.
+  const engine = await runEngine(
+    id,
+    body.key === LICENCE_ONE_SIDE_KEY
+      ? { type: "doc_uploaded", docType: "drivers_license" }
+      : { type: "milestone_ticked", key: body.key, done: body.done },
+  );
 
   return Response.json({ ok: true, status: engine?.status ?? claim.status });
 }

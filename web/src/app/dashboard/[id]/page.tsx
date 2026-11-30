@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { chaseableLabels, readinessCount } from "@/lib/claims/checklist";
+import { chaseableLabels, licenceOneSide, readinessCount } from "@/lib/claims/checklist";
 import { classifyFromClaimData } from "@/lib/claims/classify";
 import {
   needsAnalysis,
@@ -275,6 +275,7 @@ export default async function ClaimDetailPage({
   const accidentFormRows = (formRows ?? []).filter((r) => r.kind === FORM_KIND.accidentNotice);
   const demandFormRows = (formRows ?? []).filter((r) => r.kind === FORM_KIND.demand);
   const checklistState = ((claim as Record<string, unknown>).checklist_state as Record<string, boolean> | null) ?? {};
+  const oneSidedLicence = licenceOneSide(claim.summary_json, checklistState);
   const { checklist: checklistItems, submission } = buildSubmission({
     claim: claim as unknown as SubmissionSource["claim"],
     docs: (rows ?? []).map((r) => ({ type: r.type as string, storage_path: r.storage_path })),
@@ -674,6 +675,7 @@ export default async function ClaimDetailPage({
                 initialItems={checklistItems}
                 docUrls={docUrlByType}
                 docCounts={docCountByType}
+                licenceOneSide={oneSidedLicence}
                 view="core"
               />
 
@@ -683,6 +685,7 @@ export default async function ClaimDetailPage({
                 initialItems={checklistItems}
                 docUrls={docUrlByType}
                 docCounts={docCountByType}
+                licenceOneSide={oneSidedLicence}
                 view="rest"
               />
 

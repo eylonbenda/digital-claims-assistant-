@@ -1,4 +1,4 @@
-import { REQUIRED_DOCS, licenceHolderName, type DocType, type RequiredDocType, type State } from "@/lib/collection/claim-state";
+import { REQUIRED_DOCS, licenceHolderName, requiredDocMin, type DocType, type RequiredDocType, type State } from "@/lib/collection/claim-state";
 import { doneCount } from "../steps";
 import { DocField } from "./fields";
 
@@ -45,9 +45,10 @@ function DeferToggle({
 // the label itself, not the small hint, so it can't be skimmed past. "של מי שנהג/ה"
 // would be nonsense on a parked car, so that case asks for the owner's licence.
 function licenceOwnerHint(s: State, holder: string): string {
-  if (s.driver?.parked) return "שני הצדדים (קדמי ואחורי) — של בעל/ת הרכב";
-  if (holder) return "שני הצדדים (קדמי ואחורי) — מי שנהג/ה ברכב בזמן התאונה";
-  return "שני הצדדים (קדמי ואחורי) — של מי שנהג/ה ברכב בזמן התאונה";
+  const sides = s.licenceOneSide ? "צילום הרישיון" : "שני הצדדים (קדמי ואחורי)";
+  if (s.driver?.parked) return `${sides} — של בעל/ת הרכב`;
+  if (holder) return `${sides} — מי שנהג/ה ברכב בזמן התאונה`;
+  return `${sides} — של מי שנהג/ה ברכב בזמן התאונה`;
 }
 
 export default function DocumentsStep({
@@ -55,17 +56,20 @@ export default function DocumentsStep({
   onPick,
   onRemove,
   onDefer,
+  onLicenceOneSide,
 }: {
   s: State;
   onPick: (type: DocType, files: FileList) => void;
   onRemove: (localId: string) => void;
   onDefer: (type: RequiredDocType, next: boolean) => void;
+  onLicenceOneSide: (next: boolean) => void;
 }) {
   const spec = (t: RequiredDocType) => REQUIRED_DOCS.find((r) => r.type === t)!;
   const licence = spec("drivers_license");
   const licenceApplies = licence.appliesTo(s);
   const holder = licenceHolderName(s);
   const licenceDone = doneCount(s, "drivers_license");
+  const licenceMin = requiredDocMin(s, "drivers_license");
   const regDone = doneCount(s, "vehicle_reg");
   const deferred = (t: RequiredDocType) => s.docsDeferred?.[t] === true;
 
@@ -74,7 +78,7 @@ export default function DocumentsStep({
       <h2 className="text-2xl font-bold">מסמכים ותמונות</h2>
       <p className="text-base text-zinc-500">
         {licenceApplies
-          ? "רישיון הנהיגה (שני הצדדים) ורישיון הרכב נדרשים לפתיחת התביעה. אם אין לך אותם כרגע — סמן/י ואפשר לשלוח בהמשך."
+          ? "רישיון הנהיגה ורישיון הרכב נדרשים לפתיחת התביעה. אם אין לך אותם כרגע — סמן/י ואפשר לשלוח בהמשך."
           : "רישיון הרכב נדרש לפתיחת התביעה. אם אין לך אותו כרגע — סמן/י ואפשר לשלוח בהמשך."}
       </p>
 
@@ -93,16 +97,35 @@ export default function DocumentsStep({
             onPick={onPick}
             onRemove={onRemove}
           />
-          {licenceDone > 0 && licenceDone < licence.min && (
+          {licenceDone > 0 && licenceDone < licenceMin && (
             <p className="mt-1 text-sm text-amber-700">
-              צולם צד אחד מתוך {licence.min} — נשאר לצלם את הצד השני
+              צולם צד אחד מתוך {licenceMin} — נשאר לצלם את הצד השני
+            </p>
+          )}
+          {/* A temporary (paper) licence has no back. Without this the claimant could
+              only "send later" a side that does not exist. Hidden once both sides are
+              in, unless it is already ticked. */}
+          {(s.licenceOneSide || licenceDone < licence.min) && (
+            <label className="mt-2 flex items-start gap-2 text-sm text-zinc-600">
+              <input
+                type="checkbox"
+                checked={!!s.licenceOneSide}
+                onChange={(e) => onLicenceOneSide(e.target.checked)}
+                className="mt-0.5 h-5 w-5 shrink-0 accent-blue-600"
+              />
+              <span>יש לי רישיון זמני / אין לרישיון צד אחורי</span>
+            </label>
+          )}
+          {s.licenceOneSide && (
+            <p className="mt-1 text-sm text-zinc-500">
+              מספיק צילום אחד. במקום הצד החסר נבקש ממך לחתום על טופס הסכמה קצר — נשלח אותו אליך.
             </p>
           )}
           <DeferToggle
             type="drivers_license"
             label="רישיון הנהיגה"
             deferred={deferred("drivers_license")}
-            satisfied={licenceDone >= licence.min}
+            satisfied={licenceDone >= licenceMin}
             onToggle={onDefer}
           />
         </div>

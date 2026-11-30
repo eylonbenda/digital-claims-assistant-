@@ -37,6 +37,14 @@ export const REQUIRED_DOCS: RequiredDocSpec[] = [
   { type: "vehicle_reg", min: 1, appliesTo: () => true },
 ];
 
+// Completed uploads a required document needs on THIS claim. One for a licence the
+// claimant marked as one-sided (temporary paper licence / no back) — the missing side
+// is then covered by a consent form the office collects (pilot, 2026-11-30).
+export function requiredDocMin(s: State, type: RequiredDocType): number {
+  if (type === "drivers_license" && s.licenceOneSide) return 1;
+  return REQUIRED_DOCS.find((r) => r.type === type)!.min;
+}
+
 // The name of whoever drove, for the licence upload prompt — "" when the wizard
 // doesn't know it. Pilot (2026-09-29): clients send the policyholder's licence when
 // someone else drove, so the prompt names the person whose licence we want. A parked
@@ -137,6 +145,10 @@ export type State = {
   // absent, so the agent sees "the client said they'd send it" instead of guessing.
   // Optional: absent on drafts saved by an older deploy.
   docsDeferred?: Partial<Record<RequiredDocType, boolean>>;
+  // "רישיון זמני / אין צד אחורי" — the licence has only one side to photograph. Read
+  // server-side by licenceOneSide() (lib/claims/checklist), where it lowers the licence
+  // to one image and adds the consent form. Optional: absent on older saves.
+  licenceOneSide?: boolean;
 };
 
 // Every third-party vehicle the claimant reported, first one first — [] when they said
