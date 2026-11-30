@@ -64,7 +64,10 @@ export function isPendingEmail(
 export function canUnassign(email: { direction: "outbound" | "inbound"; handled_as: string | null }): boolean {
   return (
     email.direction === "inbound" &&
-    (!email.handled_as || email.handled_as === HANDLED_NONE || email.handled_as === HANDLED_AUTO)
+    (!email.handled_as ||
+      email.handled_as === HANDLED_NONE ||
+      email.handled_as === HANDLED_AUTO ||
+      email.handled_as === HANDLED_REPLIED)
   );
 }
 

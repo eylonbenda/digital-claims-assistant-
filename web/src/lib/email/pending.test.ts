@@ -72,6 +72,16 @@ describe("canUnassign", () => {
     expect(canUnassign({ direction: "inbound", handled_as: "in_review" })).toBe(false);
     expect(canUnassign({ direction: "outbound", handled_as: null })).toBe(false);
   });
+
+  test("an email the clerk replied to from the claim can still go back to the inbox", () => {
+    expect(canUnassign({ direction: "inbound", handled_as: "replied" })).toBe(true);
+  });
+});
+
+describe("isPendingEmail — replied", () => {
+  test("an email already answered from the claim is not pending", () => {
+    expect(isPendingEmail({ ...inbound, handled_at: "2026-11-30T09:00:00Z", handled_as: "replied" }, sentClaim)).toBe(false);
+  });
 });
 
 describe("isAutoEmail", () => {

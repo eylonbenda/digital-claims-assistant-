@@ -29,6 +29,7 @@ export const EMAIL_COPY = {
   actionFailed: "העדכון נכשל — נסו שוב",
   handledAs: "עודכן לפי המייל:",
   handledNone: "סומן: אין שינוי בסטטוס",
+  handledReplied: "נענה",
   evidenceFromEmail: "מהמייל",
   evidenceOther: "קובץ אחר",
 

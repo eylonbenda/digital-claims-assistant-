@@ -1,7 +1,7 @@
 import { EMAIL_COPY as C, emailTime } from "@/lib/email/copy";
 import { displaySubject, insurerLabelForDomain, senderLabel, splitFooter, splitQuoted } from "@/lib/email/display";
 import type { EmailRow } from "@/lib/email/load";
-import { HANDLED_NONE, canUnassign } from "@/lib/email/pending";
+import { HANDLED_NONE, HANDLED_REPLIED, canUnassign } from "@/lib/email/pending";
 import { buildTimeline, type TimelineEvent, type TimelineItem } from "@/lib/email/timeline";
 import { HANDLING_LABEL } from "@/lib/handling/copy";
 import { isHandlingStatus, type HandlingStatus } from "@/lib/handling/types";
@@ -157,7 +157,9 @@ export default function ClaimTimeline(p: Props) {
       e.handled_as && !item.pending
         ? e.handled_as === HANDLED_NONE
           ? C.handledNone
-          : `${C.handledAs} ${isHandlingStatus(e.handled_as) ? HANDLING_LABEL[e.handled_as] : e.handled_as}`
+          : e.handled_as === HANDLED_REPLIED
+            ? C.handledReplied
+            : `${C.handledAs} ${isHandlingStatus(e.handled_as) ? HANDLING_LABEL[e.handled_as] : e.handled_as}`
         : null;
 
     return (
