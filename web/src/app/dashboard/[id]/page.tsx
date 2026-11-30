@@ -418,8 +418,7 @@ export default async function ClaimDetailPage({
     : { data: null };
   const timelineEvents = (timelineEventRows ?? []) as TimelineEvent[];
   // Compose (reply / new email): the addresses already on the claim — the same set the
-  // send route enforces — and the files the clerk can attach. No size column exists, so
-  // sizes are unknown (null) and the client skips its 20MB warning for them.
+  // send route enforces — and the files the clerk can attach (the server enforces the size budget).
   const confirmedRecipients = timelineEventRows
     ? [...timelineEventRows]
         .filter((e) => e.type === "submission_confirmed")
@@ -431,7 +430,7 @@ export default async function ClaimDetailPage({
     : [];
   const composeRecipients = [...allowedRecipients(claimEmails, confirmedRecipients)];
   const lastOutboundTo = claimEmails
-    .filter((e) => e.direction === "outbound" && e.to_addrs[0])
+    .filter((e) => e.direction === "outbound" && e.to_addrs[0] && !e.delivery_failed)
     .sort((a, b) => b.received_at.localeCompare(a.received_at))[0]?.to_addrs[0];
   const composeDefaultRecipient = (() => {
     const a = lastOutboundTo ?? confirmedRecipients[confirmedRecipients.length - 1];
@@ -449,7 +448,6 @@ export default async function ClaimDetailPage({
       return {
         id: d.id as string,
         label: n > 1 ? `${docLabel(type)} (${i}/${n})` : docLabel(type),
-        sizeBytes: null as number | null,
       };
     });
   })();

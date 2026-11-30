@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EmailRow } from "./load";
-import { buildTimeline, type TimelineEvent, type TimelineItem } from "./timeline";
+import { buildTimeline, timelineKeys, type TimelineEvent, type TimelineItem } from "./timeline";
 
 const NOW = new Date("2026-11-28T12:00:00Z");
 const day = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString();
@@ -117,5 +117,28 @@ describe("buildTimeline — the business's own replies", () => {
     expect(r.pendingCount).toBe(0);
     expect(r.items[1]).toMatchObject({ kind: "email", ours: true, pending: false });
     expect(kinds(r.items)).toEqual(["email:outbound", "email:inbound", "gap:4w"]);
+  });
+});
+
+describe("timelineKeys", () => {
+  it("keys emails by id and gaps by the next item, independent of position", () => {
+    const a = mail({ received_at: day(1) });
+    const b = outbound(day(8));
+    const { items } = buildTimeline([a, b], [], { now: NOW, claim: sent });
+    expect(timelineKeys(items)).toEqual([`email-${b.id}`, `gap-before-email-${a.id}`, `email-${a.id}`]);
+    // A new leading email shifts every index but not the existing keys.
+    const c = outbound(day(9));
+    const more = buildTimeline([a, b, c], [], { now: NOW, claim: sent });
+    const keys = timelineKeys(more.items);
+    expect(keys).toContain(`email-${a.id}`);
+    expect(keys.indexOf(`email-${a.id}`)).not.toBe(items.findIndex((i) => i.kind === "email" && i.email.id === a.id));
+  });
+
+  it("keeps status keys unique and ends a trailing gap distinctly", () => {
+    const events = [ev("handling_changed", day(5), { to: "docs_requested" }), ev("handling_changed", day(5), { to: "docs_requested" })];
+    const { items } = buildTimeline([], events, { now: NOW, claim: sent });
+    const keys = timelineKeys(items);
+    expect(new Set(keys).size).toBe(keys.length);
+    expect(keys.some((k) => k === "gap-end")).toBe(true);
   });
 });

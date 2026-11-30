@@ -3,6 +3,7 @@ import { OUTBOUND_MAX_BYTES } from "./budget";
 import { EMAIL_COPY } from "./copy";
 import {
   allowedRecipients,
+  MAX_BODY_CHARS,
   planClaimEmail,
   replyRecipient,
   replySubject,
@@ -40,6 +41,11 @@ describe("replySubject", () => {
     );
     expect(replySubject("Re: x")).toBe("Re: x");
     expect(replySubject("השב: x")).toBe("השב: x");
+  });
+  it("trims, and recognises spaced or odd-cased prefixes", () => {
+    expect(replySubject("  Re : x")).toBe("Re : x");
+    expect(replySubject("  [OpenTik]  x ")).toBe("RE: x");
+    expect(replySubject("  x")).toBe("RE: x");
   });
   it("adds RE: otherwise", () => {
     expect(replySubject("x")).toBe("RE: x");
@@ -104,6 +110,25 @@ describe("planClaimEmail", () => {
     expect(plan.to).toBe("claims@fnx.co.il");
     expect(plan.headers["In-Reply-To"]).toBe("<m3@fnx.co.il>");
     expect(plan.headers["References"]).toBe("<r1@x> <r2@x> <m3@fnx.co.il>");
+  });
+
+  it("caps the References chain: first id plus the last nine, then their message id", () => {
+    const refs = Array.from({ length: 15 }, (_, i) => `<r${i}@x>`);
+    const plan = planClaimEmail({ ...base, mode: { reply: { ...src, references: refs } } });
+    if ("error" in plan) throw new Error(plan.error);
+    const ids = plan.headers["References"].split(" ");
+    expect(ids).toHaveLength(11);
+    expect(ids[0]).toBe("<r0@x>");
+    expect(ids[1]).toBe("<r6@x>");
+    expect(ids[9]).toBe("<r14@x>");
+    expect(ids[10]).toBe("<m3@fnx.co.il>");
+  });
+
+  it("refuses a body over the cap", () => {
+    const ok = planClaimEmail({ ...base, body: "x".repeat(MAX_BODY_CHARS), mode: { reply: src } });
+    expect("error" in ok).toBe(false);
+    const big = planClaimEmail({ ...base, body: "x".repeat(MAX_BODY_CHARS + 1), mode: { reply: src } });
+    expect(big).toEqual({ error: EMAIL_COPY.bodyTooLong });
   });
 
   it("builds a new email without threading headers", () => {

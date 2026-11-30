@@ -296,7 +296,7 @@ export async function POST(
     if (error) await reportError(WHERE, error, { claimId: id, step: "email_handled" });
   }
 
-  if (!emailId) return Response.json({ error: EMAIL_COPY.sentNotRecorded, sent: true }, { status: 500 });
+  if (!emailId) return Response.json({ error: EMAIL_COPY.claimSendNotRecorded, sent: true }, { status: 500 });
 
   // The completions the insurer asked for went out: back to "sent", through the same
   // write path as PATCH /api/claims/[id]/handling. Never an error — the mail is out.

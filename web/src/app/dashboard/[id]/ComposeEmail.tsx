@@ -2,10 +2,10 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { OUTBOUND_MAX_BYTES } from "@/lib/email/budget";
 import { EMAIL_COPY as C } from "@/lib/email/copy";
+import { displaySubject } from "@/lib/email/display";
 
-export type ComposeDocument = { id: string; label: string; sizeBytes: number | null };
+export type ComposeDocument = { id: string; label: string };
 export type ComposeMode =
   | { replyTo: { emailId: string; to: string; subject: string } }
   | { new: { recipients: string[]; defaultRecipient: string | null } };
@@ -59,8 +59,6 @@ export default function ComposeEmail(p: Props) {
   // form must not invite another one.
   const [done, setDone] = useState<string | null>(null);
 
-  const selectedSizes = p.documents.filter((d) => picked.includes(d.id)).map((d) => d.sizeBytes);
-  const overBudget = selectedSizes.reduce<number>((s, n) => s + (n ?? 0), 0) > OUTBOUND_MAX_BYTES;
   const canSend = !sending && !done && body.trim() !== "" && (!!reply || recipient !== "");
 
   function toggle(id: string) {
@@ -96,7 +94,7 @@ export default function ComposeEmail(p: Props) {
       else p.onClose();
       return;
     }
-    const msg = typeof data?.error === "string" ? data.error : C.sendFailed;
+    const msg = typeof data?.error === "string" ? data.error : C.claimSendUncertain;
     if (res?.status === 409 || (res?.status === 500 && data?.sent)) {
       // It may already be out: show what the server said, refresh, no resend.
       router.refresh();
@@ -104,8 +102,9 @@ export default function ComposeEmail(p: Props) {
       setDone(msg);
       return;
     }
-    // 400/404/502/network: the same key stays, so a retry cannot double-send.
-    setError(msg);
+    // 400/404/502/network: the same key stays, so a retry cannot double-send. A 502 or a
+    // lost response may already be with the insurer, so it never reads as "not sent".
+    setError(res && res.status < 500 && typeof data?.error === "string" ? data.error : C.claimSendUncertain);
   }
 
   return (
@@ -118,8 +117,10 @@ export default function ComposeEmail(p: Props) {
     >
       {reply ? (
         <div className="space-y-0.5">
-          <p className="font-medium text-ink">{C.replyTo(reply.to)}</p>
-          <p className="text-xs text-muted" dir="auto">{reply.subject}</p>
+          <p className="font-medium text-ink">
+            {C.replyToLabel}<bdi dir="ltr">{reply.to}</bdi>
+          </p>
+          <p className="truncate text-xs text-muted" dir="auto">{displaySubject(reply.subject)}</p>
         </div>
       ) : (
         <label className="flex flex-wrap items-center gap-2">
@@ -148,6 +149,7 @@ export default function ComposeEmail(p: Props) {
         disabled={sending || !!done}
         rows={5}
         dir="auto"
+        aria-label={C.bodyLabel}
         className="w-full rounded-lg border border-line p-2 text-sm"
       />
       {p.documents.length > 0 && (
@@ -166,7 +168,6 @@ export default function ComposeEmail(p: Props) {
           ))}
         </fieldset>
       )}
-      {overBudget && <p className="text-xs font-medium text-amber-700">{C.overBudgetWarn}</p>}
       {p.showCompletions && picked.length > 0 && (
         <label className="flex items-center gap-2 text-xs">
           <input

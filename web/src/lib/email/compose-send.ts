@@ -3,6 +3,7 @@ import { OUTBOUND_MAX_BYTES, overBudget } from "./budget";
 import { addressOf } from "./classify";
 import { inboundAddress } from "./config";
 import { EMAIL_COPY } from "./copy";
+import { stripReplyPrefix } from "./display";
 import type { EmailRow } from "./load";
 import { SEND_ERROR, fromHeader, type SendPlan } from "./send";
 
@@ -41,11 +42,20 @@ export function allowedRecipients(
   return out;
 }
 
-const REPLY_PREFIX = /^(re|השב):/i;
-
+// Already a reply when the shared RE:/FW: prefix regex (display.ts) strips something.
 export function replySubject(subject: string): string {
-  const s = subject.replace(/^\[OpenTik\] /, "");
-  return REPLY_PREFIX.test(s) ? s : `RE: ${s}`;
+  const s = subject.trim().replace(/^\[OpenTik\]\s+/, "").trim();
+  return stripReplyPrefix(s) !== s ? s : `RE: ${s}`;
+}
+
+/** Longest plain-text body accepted, in characters. */
+export const MAX_BODY_CHARS = 20_000;
+/** References ids kept: the thread root plus the most recent ones. */
+export const MAX_REFERENCES = 10;
+
+function cappedReferences(refs: string[]): string[] {
+  const ids = refs.map(bracketed);
+  return ids.length <= MAX_REFERENCES ? ids : [ids[0], ...ids.slice(-(MAX_REFERENCES - 1))];
 }
 
 // Wrap a Message-ID in <…> unless it already is.
@@ -83,6 +93,7 @@ export function planClaimEmail(input: {
   }
 
   if (!input.body.trim()) return { error: EMAIL_COPY.emptyBody };
+  if (input.body.length > MAX_BODY_CHARS) return { error: EMAIL_COPY.bodyTooLong };
   if (overBudget(input.sizes, OUTBOUND_MAX_BYTES)) return { error: SEND_ERROR.tooLarge };
 
   const address = inboundAddress(business.inboundAlias, domain);
@@ -92,7 +103,7 @@ export function planClaimEmail(input: {
   if (reply?.message_id) {
     inReplyTo = bracketed(reply.message_id);
     headers["In-Reply-To"] = inReplyTo;
-    headers["References"] = [...(reply.references ?? []).map(bracketed), inReplyTo].join(" ");
+    headers["References"] = [...cappedReferences(reply.references ?? []), inReplyTo].join(" ");
   }
 
   return {

@@ -302,7 +302,7 @@ describe("POST /api/claims/[id]/emails/send", () => {
     outboundInsertError = { message: "boom" };
     const res = await post();
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: EMAIL_COPY.sentNotRecorded, sent: true });
+    expect(await res.json()).toEqual({ error: EMAIL_COPY.claimSendNotRecorded, sent: true });
   });
 
   it("applies docs_requested → sent when completions went out with files", async () => {

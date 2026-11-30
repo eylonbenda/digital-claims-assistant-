@@ -2,7 +2,7 @@ import { EMAIL_COPY as C, emailTime } from "@/lib/email/copy";
 import { displaySubject, insurerLabelForDomain, senderLabel, splitFooter, splitQuoted } from "@/lib/email/display";
 import type { EmailRow } from "@/lib/email/load";
 import { HANDLED_NONE, HANDLED_REPLIED, canUnassign } from "@/lib/email/pending";
-import { buildTimeline, type TimelineEvent, type TimelineItem } from "@/lib/email/timeline";
+import { buildTimeline, timelineKeys, type TimelineEvent, type TimelineItem } from "@/lib/email/timeline";
 import { HANDLING_LABEL } from "@/lib/handling/copy";
 import { isHandlingStatus, type HandlingStatus } from "@/lib/handling/types";
 import { EmailAttachments } from "../inbox/EmailAttachments";
@@ -232,6 +232,7 @@ export default function ClaimTimeline(p: Props) {
     );
   }
 
+  const keys = timelineKeys(items);
   const hidden = items.slice(0, hiddenCount);
   const visible = items.slice(hiddenCount);
   const hiddenEntries = hidden.filter((i) => i.kind !== "gap").length;
@@ -245,7 +246,7 @@ export default function ClaimTimeline(p: Props) {
           <span className="mr-2 text-sm font-medium text-amber-700">· {C.pendingCount(pendingCount)}</span>
         )}
       </h2>
-      {p.handlingEffective && (
+      {p.handlingEffective && p.recipients.length > 0 && (
         <div className="mb-3">
           <ComposeLauncher
             {...compose}
@@ -257,10 +258,10 @@ export default function ClaimTimeline(p: Props) {
       <div className="space-y-3">
         {hidden.length > 0 && (
           <TimelineExpand label={C.showEarlier(hiddenEntries)}>
-            <div className="space-y-3">{hidden.map((it, i) => render(it, `h${i}`))}</div>
+            <div className="space-y-3">{hidden.map((it, i) => render(it, keys[i]))}</div>
           </TimelineExpand>
         )}
-        {visible.map((it, i) => render(it, `v${i}`))}
+        {visible.map((it, i) => render(it, keys[hiddenCount + i]))}
       </div>
     </section>
   );
