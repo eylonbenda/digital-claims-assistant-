@@ -92,7 +92,7 @@ export async function POST(
     await reportError(WHERE, downloaded.error, { claimId: id });
     return Response.json({ error: EMAIL_COPY.attachmentMissing }, { status: 500 });
   }
-  const attachments = downloaded.files;
+  const attachments = downloaded.files.map(({ filename, content }) => ({ filename, content }));
 
   const plan = planSend({ ...planInput, sizes: attachments.map((a) => a.content.byteLength) });
   if ("error" in plan) return Response.json({ error: plan.error }, { status: 400 });

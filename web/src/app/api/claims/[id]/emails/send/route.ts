@@ -21,7 +21,6 @@ const WHERE = "/api/claims/[id]/emails/send";
 const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
 // A client-generated uuid per open form; it ends up in a provider header, so keep it plain.
 const KEY_RE = /^[A-Za-z0-9_-]{8,128}$/;
-const DOC_NOT_ON_CLAIM = "אחד הקבצים שנבחרו לא שייך לתיק";
 
 // Downloading the files and handing them to the provider can take a while.
 export const maxDuration = 60;
@@ -37,10 +36,22 @@ function stableId(claimId: string, key: string): string {
 
 // POST /api/claims/[id]/emails/send
 // Body: { replyTo?: emailId, recipient?: string, body: string, documentIds: string[],
-//         completions?: boolean, idempotencyKey: string, confirmed: true }
+//         completions?: boolean,
+//         idempotencyKey: string,  // ONE per open form — see the contract below
+//         confirmed: true }
 // A reply to an insurer's email on the claim, or a new email to an address already on
 // it, from the business's system address. Spec:
 // docs/superpowers/specs/2026-11-30-reply-from-claim-design.md §2.
+//
+// Idempotency-key contract (the client must follow it, or a retry can double-send):
+// - The client mints one key when the form opens and keeps it across every retry AND
+//   every edit, until a 200. Never mint a new key after a 502: a timeout or lost
+//   response reads as 502 although the insurer may already have the mail, and only
+//   the same key lets the provider (Resend, 24h) recognise the retry.
+// - 409 duplicateSend means "may already have been sent — refresh", never "not sent".
+//   It comes from the email_sent event (10 min), the provider refusing a reused key,
+//   or the provider replaying an earlier send that is already recorded.
+// - A failed duplicate-check read fails open; Resend's idempotency key is the backstop.
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -139,7 +150,7 @@ export async function POST(
       .in("id", documentIds);
     docRows = (data ?? []) as typeof docRows;
     if (docRows.length !== documentIds.length) {
-      return Response.json({ error: DOC_NOT_ON_CLAIM }, { status: 400 });
+      return Response.json({ error: EMAIL_COPY.documentNotOnClaim }, { status: 400 });
     }
   }
   // In the clerk's order; same-type files are numbered so their names do not collide.
@@ -152,7 +163,11 @@ export async function POST(
     const n = perType.get(d.type)!;
     const i = (seen.get(d.type) ?? 0) + 1;
     seen.set(d.type, i);
-    return { label: n > 1 ? `${docLabel(d.type)} (${i}/${n})` : docLabel(d.type), storagePath: d.storage_path };
+    return {
+      label: n > 1 ? `${docLabel(d.type)} (${i}/${n})` : docLabel(d.type),
+      storagePath: d.storage_path,
+      mime: d.mime,
+    };
   });
 
   const planInput = {
@@ -204,7 +219,7 @@ export async function POST(
       subject: plan.subject,
       text: plan.text,
       headers: plan.headers,
-      attachments: files,
+      attachments: files.map(({ filename, content }) => ({ filename, content })),
       idempotencyKey: `claim-email/${id}/${key}`,
     }));
   } catch (err) {
@@ -213,7 +228,8 @@ export async function POST(
     if (err instanceof DuplicateSendError) {
       return Response.json({ error: EMAIL_COPY.duplicateSend }, { status: 409 });
     }
-    // Nothing went out and nothing is recorded: the clerk can simply try again.
+    // Usually nothing went out, but a lost response looks the same: nothing is
+    // recorded, and the client retries with the SAME key (contract above).
     return Response.json({ error: EMAIL_COPY.sendFailed }, { status: 502 });
   }
 
@@ -239,18 +255,24 @@ export async function POST(
     })
     .select("id")
     .single();
+  // provider_id is unique (013). A clash means the provider replayed an earlier send
+  // of this key (its window is 24h, ours 10 min) and that send is already recorded:
+  // a duplicate, not a failure — no second event, nothing to report.
+  if ((rowErr as { code?: string } | null)?.code === "23505") {
+    return Response.json({ error: EMAIL_COPY.duplicateSend }, { status: 409 });
+  }
   const emailId = (row?.id as string | undefined) ?? null;
   if (rowErr || !emailId) await reportError(WHERE, rowErr ?? new Error("no row id"), { claimId: id, step: "record" });
 
   if (emailId && files.length) {
     // The claim's own files, not copies: the outbound bubble only shows their count.
     const { error } = await svc.from("claim_email_attachments").insert(
-      files.map((f, i) => ({
+      files.map((f) => ({
         email_id: emailId,
         filename: f.filename,
-        mime: ordered[i].mime ?? null,
+        mime: f.source.mime ?? null,
         size_bytes: f.content.byteLength,
-        storage_path: ordered[i].storage_path,
+        storage_path: f.source.storagePath,
       })),
     );
     if (error) await reportError(WHERE, error, { claimId: id, step: "attachments" });

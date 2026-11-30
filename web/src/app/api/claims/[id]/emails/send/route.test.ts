@@ -12,11 +12,12 @@ let agent: Record<string, unknown> | null;
 let emails: Record<string, unknown>[] | null;
 let docs: Record<string, unknown>[];
 let confirmed: string[];
-let recentKeys: string[]; // idempotency keys of email_sent events within the window
+let sentEvents: { key: string; claim_id: string; created_at: string }[]; // email_sent events
 let source: Record<string, unknown> | null;
 let calls: Call[];
 let downloads: string[];
 let outboundInsertError: unknown;
+let docReads: Filter[][]; // the filters of each claim_documents read
 
 const sendEmail = vi.fn();
 const applyHandlingPlan = vi.fn();
@@ -40,18 +41,28 @@ const has = (filters: Filter[], ...f: unknown[]) =>
 const userRead: Read = (table, filters) => {
   if (table === "claims") return { data: claim };
   if (table === "agents") return { data: agent, error: null };
+  // Rows are filtered only by the filters the route actually applied: a missing claim
+  // filter or time window shows up as a wrong answer, not a silent pass.
+  const eqOf = (col: string) => filters.find((f) => f[0] === "eq" && f[1] === col)?.[2];
   if (table === "claim_documents") {
+    docReads.push(filters);
     const ids = filters.find((f) => f[0] === "in")?.[2] as string[] | undefined;
-    const onClaim = docs.filter((d) => d.claim_id === "c1");
-    return { data: ids ? onClaim.filter((d) => ids.includes(d.id as string)) : onClaim, error: null };
+    const claimId = eqOf("claim_id");
+    const rows = docs.filter((d) => claimId === undefined || d.claim_id === claimId);
+    return { data: ids ? rows.filter((d) => ids.includes(d.id as string)) : rows, error: null };
   }
   if (table === "claim_events") {
     if (has(filters, "eq", "type", "submission_confirmed")) {
       return { data: confirmed.map((recipient) => ({ payload_json: { recipient } })), error: null };
     }
     if (has(filters, "eq", "type", "email_sent")) {
-      const key = filters.find((f) => f[0] === "eq" && f[1] === "payload_json->>idempotency_key")?.[2];
-      return { data: recentKeys.includes(key as string) ? [{ id: "ev1" }] : [], error: null };
+      const key = eqOf("payload_json->>idempotency_key");
+      const claimId = eqOf("claim_id");
+      const since = filters.find((f) => f[0] === "gte" && f[1] === "created_at")?.[2] as string | undefined;
+      const hit = sentEvents.filter(
+        (e) => e.key === key && (claimId === undefined || e.claim_id === claimId) && (!since || e.created_at >= since),
+      );
+      return { data: hit.map(() => ({ id: "ev1" })), error: null };
     }
   }
   return { data: null, error: null };
@@ -151,7 +162,8 @@ describe("POST /api/claims/[id]/emails/send", () => {
       { id: "dX", claim_id: "c2", type: "appraiser_report", storage_path: "docs/c2/x.pdf", mime: null },
     ];
     confirmed = ["claims@fnx.co.il"];
-    recentKeys = [];
+    sentEvents = [];
+    docReads = [];
     source = { submission: { subject: "תביעת צד ג׳ — דנה כהן [1a2b3c4d]" } };
     calls = [];
     downloads = [];
@@ -326,11 +338,41 @@ describe("POST /api/claims/[id]/emails/send", () => {
 
   it("answers 409 for an idempotency key already sent on this claim, without a second send", async () => {
     expect((await post()).status).toBe(200);
-    recentKeys = ["key-0001-abcd"];
+    const ev = of("claim_events", "insert")[0].payload as { claim_id: string; payload_json: { idempotency_key: string } };
+    sentEvents = [{ key: ev.payload_json.idempotency_key, claim_id: ev.claim_id, created_at: new Date().toISOString() }];
     const res = await post();
     expect(res.status).toBe(409);
     expect((await res.json()).error).toBe(EMAIL_COPY.duplicateSend);
     expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("checks the key on this claim only, within the 10-minute window", async () => {
+    const at = (msAgo: number) => new Date(Date.now() - msAgo).toISOString();
+    sentEvents = [
+      { key: "key-0001-abcd", claim_id: "c2", created_at: at(1000) },
+      { key: "key-0001-abcd", claim_id: "c1", created_at: at(11 * 60 * 1000) },
+    ];
+    expect((await post()).status).toBe(200);
+    sentEvents.push({ key: "key-0001-abcd", claim_id: "c1", created_at: at(9 * 60 * 1000) });
+    expect((await post()).status).toBe(409);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads documents filtered to this claim", async () => {
+    await post();
+    // The fake answers by the filters applied; a doc of c2 would be found without this one.
+    expect(docReads[0]).toContainEqual(["eq", "claim_id", "c1"]);
+  });
+
+  it("answers 409 when the provider replays a send that is already recorded", async () => {
+    // Past our 10-minute window Resend (24h) returns the original id: provider_id clashes.
+    outboundInsertError = { code: "23505", message: "duplicate key value violates unique constraint" };
+    const res = await post();
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe(EMAIL_COPY.duplicateSend);
+    expect(of("claim_events", "insert")).toEqual([]);
+    expect(of("claim_emails", "update")).toEqual([]);
+    expect(reportError).not.toHaveBeenCalled();
   });
 
   it("answers 409, not 'not sent', when the provider calls it a duplicate", async () => {
