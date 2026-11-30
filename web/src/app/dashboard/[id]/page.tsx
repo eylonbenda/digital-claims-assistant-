@@ -44,7 +44,7 @@ import ClaimTimeline from "./ClaimTimeline";
 import type { TimelineEvent } from "@/lib/email/timeline";
 import { bundledIn } from "@/lib/claims/shared-files";
 import { loadClaimEmails, loadEmailFeature } from "@/lib/email/load";
-import { isPendingEmail } from "@/lib/email/pending";
+import { isPendingEmail, noteHeadline } from "@/lib/email/pending";
 import { addressOf } from "@/lib/email/classify";
 import { allowedRecipients } from "@/lib/email/compose-send";
 import { docLabel } from "@/lib/claims/doc-labels";
@@ -493,9 +493,11 @@ export default async function ClaimDetailPage({
       pendingInsurerEmail: claimEmails.some((e) =>
         isPendingEmail(e, { handlingEffective, closed: claim.status === "closed" }),
       ),
-      docsRequestNote:
+      // One short line: a note saved from an email may hold the whole message.
+      docsRequestNote: noteHeadline(
         (summaryJson as { handling?: { docs_request?: { note?: string } } } | null)?.handling
           ?.docs_request?.note ?? null,
+      ),
       // Milestones are excluded: on the settlement track route_approved is a
       // blocking milestone that can only be ticked AFTER the approval request
       // goes out, so counting it would make the prepare action unreachable.

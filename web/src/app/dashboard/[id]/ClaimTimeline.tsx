@@ -76,7 +76,7 @@ export default function ClaimTimeline(p: Props) {
         <div key={key} className="text-center text-xs text-muted">
           <span className="rounded-full bg-canvas px-2.5 py-0.5 ring-1 ring-inset ring-line">{label}</span>
           <span className="ms-1.5">{emailTime(item.at, p.now)}</span>
-          {item.note && <p className="mt-1 whitespace-pre-wrap" dir="auto">{item.note}</p>}
+          {item.note && <p className="mx-auto mt-1 line-clamp-3 max-w-prose whitespace-pre-wrap" dir="auto" title={item.note}>{item.note}</p>}
         </div>
       );
     }

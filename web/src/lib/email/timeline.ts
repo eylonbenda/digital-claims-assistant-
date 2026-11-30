@@ -8,7 +8,7 @@ import { isAutoEmail, isBusinessReply, isPendingEmail, type PendingClaim } from 
 export type TimelineEvent = {
   type: "submission_confirmed" | "handling_changed";
   created_at: string;
-  payload_json: { to?: string; note?: string } | null;
+  payload_json: { to?: string; note?: string; email_id?: string } | null;
 };
 
 export type TimelineItem =
@@ -36,6 +36,7 @@ export function buildTimeline(
   events: TimelineEvent[],
   opts: { now: Date; claim: PendingClaim; expandAll?: boolean },
 ): { items: TimelineItem[]; hiddenCount: number; pendingCount: number } {
+  const emailIds = new Set(emails.map((m) => m.id));
   const entries: Entry[] = [
     ...emails.map((email): Entry => ({
       kind: "email", at: email.received_at, email,
@@ -44,6 +45,11 @@ export function buildTimeline(
     ...events.flatMap((e): Entry[] => {
       const to = e.type === "submission_confirmed" ? "sent" : e.payload_json?.to;
       if (!to || !isHandlingStatus(to)) return [];
+      // A status set from an email is already told on that email's bubble
+      // ("עודכן לפי המייל"). A separate chip would land at the click time, far
+      // below the email, carrying the email's text again.
+      const fromEmail = e.payload_json?.email_id;
+      if (fromEmail && emailIds.has(fromEmail)) return [];
       return [{ kind: "status", at: e.created_at, to, note: e.payload_json?.note ?? null }];
     }),
   ];

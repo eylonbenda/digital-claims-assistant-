@@ -2,6 +2,7 @@
 // answer. Pure — spec: docs/superpowers/specs/2026-11-22-insurer-email-actions-design.md
 import { canTransition } from "@/lib/handling/transitions";
 import { HANDLING_STATUSES, type HandlingStatus } from "@/lib/handling/types";
+import { splitFooter, splitQuoted } from "./display";
 import type { EmailKind, MatchMethod } from "./types";
 
 /** handled_as for an email dismissed without a status change. */
@@ -78,8 +79,37 @@ export function emailTargets(effective: HandlingStatus | null): HandlingStatus[]
   return HANDLING_STATUSES.filter((s) => s !== "sent" && canTransition(effective, s));
 }
 
+// A line that only greets ("שלום רב,") or only signs off ("בברכה,"): the request sits between.
+const GREETING = /^(שלום( רב)?|היי|הי|בוקר טוב|ערב טוב|צהריים טובים|hi|hello|dear\b.*)[\s,.!:]*$/i;
+const SIGN_OFF = /^(בברכה|בכבוד רב|בתודה|תודה( רבה)?|לשירותך|לשירותכם|regards|best regards|kind regards|thanks|thank you)[\s,.!]*$/i;
+
+/**
+ * What the sender actually wrote: no quoted history, legal footer, greeting line,
+ * or signature (everything from a lone sign-off line down). Blank runs collapsed.
+ */
+export function requestText(body: string | null): string {
+  const own = splitFooter(splitQuoted(body).own).own;
+  const lines = own.replace(/\r\n/g, "\n").split("\n").map((l) => l.trimEnd());
+  const signOff = lines.findIndex((l, i) => i > 0 && SIGN_OFF.test(l.trim()));
+  let kept = signOff === -1 ? lines : lines.slice(0, signOff);
+  const first = kept.findIndex((l) => l.trim());
+  if (first !== -1 && GREETING.test(kept[first].trim()) && kept.slice(first + 1).some((l) => l.trim())) {
+    kept = kept.slice(first + 1);
+  }
+  const text = kept.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+  // Nothing left (a body that was all greeting/signature): fall back to the sender's text.
+  return text || own.trim();
+}
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max).trimEnd()}…` : text);
+
 /** The email body as a starting point for "what did the insurer ask for?". */
-export function prefillNote(body: string | null, max = 600): string {
-  const text = (body ?? "").replace(/\r\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
-  return text.length > max ? `${text.slice(0, max).trimEnd()}…` : text;
+export function prefillNote(body: string | null, max = 300): string {
+  return clip(requestText(body), max);
+}
+
+/** A stored request note as one short line (notes saved before requestText carry whole emails). */
+export function noteHeadline(note: string | null, max = 140): string | null {
+  const line = requestText(note).replace(/\s*\n\s*/g, " · ").replace(/\s{2,}/g, " ").trim();
+  return line ? clip(line, max) : null;
 }

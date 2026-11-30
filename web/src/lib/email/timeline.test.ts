@@ -31,6 +31,28 @@ describe("buildTimeline", () => {
     expect(items[3]).toMatchObject({ kind: "status", note: "רישיון" });
   });
 
+  it("leaves out a status set from an email on the list — its bubble already tells it", () => {
+    const asked = mail({ received_at: day(2), text_body: "שלום רב\nחסר רישיון רכב" });
+    const reply = mail({ received_at: day(1), kind: "business", subject: "[OpenTik] RE: הודעה" });
+    const events = [
+      ev("submission_confirmed", day(3)),
+      ev("handling_changed", day(0), { to: "docs_requested", note: "שלום רב\nחסר רישיון רכב", email_id: asked.id }),
+    ];
+    const { items } = buildTimeline([reply, asked], events, {
+      now: NOW, claim: { handlingEffective: "docs_requested", closed: false },
+    });
+    expect(kinds(items)).toEqual(["status:sent", "email:inbound", "email:inbound"]);
+  });
+
+  it("keeps a status whose email is not on the list, and one set by hand", () => {
+    const events = [
+      ev("handling_changed", day(2), { to: "docs_requested", email_id: "gone" }),
+      ev("handling_changed", day(1), { to: "sent", note: "נשלח בפקס" }),
+    ];
+    const { items } = buildTimeline([], events, { now: NOW, claim: sent });
+    expect(kinds(items)).toEqual(["status:docs_requested", "status:sent"]);
+  });
+
   it("marks a gap of 3+ days between neighbours, not a shorter one", () => {
     const { items } = buildTimeline([mail({ received_at: day(1) }), outbound(day(7))], [], { now: NOW, claim: sent });
     expect(kinds(items)).toEqual(["email:outbound", "gap:6", "email:inbound"]);

@@ -1,7 +1,65 @@
 import { describe, expect, test } from "vitest";
 import {
-  HANDLED_AUTO, emailTargets, canUnassign, isAutoEmail, isBusinessReply, isForwardSubject, isPendingEmail, prefillNote,
+  HANDLED_AUTO, emailTargets, canUnassign, isAutoEmail, isBusinessReply, isForwardSubject, isPendingEmail, noteHeadline, prefillNote,
+  requestText,
 } from "./pending";
+
+// The shape of a real insurer reply: greeting, request, signature, quoted original.
+const INSURER_REPLY = [
+  "שלום רב",
+  "",
+  "נפתחה תביעת הסדר מס 1234567",
+  "טרם אושרה עד קבלת חוסרים+רשיון רכב בתוקף",
+  "",
+  "",
+  "",
+  "בברכה,",
+  "דנה כהן | מוקד שירות לקוחות",
+  "טלפון: 1234*, פקס: 03-0000000",
+  "",
+  "------------------- Original Message -------------------",
+  "מ: מוסך לדוגמה (OpenTik) ( garage@in.example.com )",
+  "נושא: הודעה על תאונה — רכב 12345678",
+  "",
+  "שלום רב, מצורפת הודעה על תאונה",
+].join("\r\n");
+
+describe("requestText", () => {
+  test("keeps only the request: no greeting, signature or quoted original", () => {
+    expect(requestText(INSURER_REPLY)).toBe("נפתחה תביעת הסדר מס 1234567\nטרם אושרה עד קבלת חוסרים+רשיון רכב בתוקף");
+  });
+
+  test("a body that is only a greeting stays as it is", () => {
+    expect(requestText("שלום רב,")).toBe("שלום רב,");
+  });
+
+  test("a sign-off on the first line is not a signature cut", () => {
+    expect(requestText("תודה\nנא לשלוח דוח שמאי")).toBe("תודה\nנא לשלוח דוח שמאי");
+  });
+
+  test("a sentence that starts with תודה is kept", () => {
+    expect(requestText("נא לשלוח רישיון\nתודה על הסבלנות, חסר גם דוח שמאי")).toBe(
+      "נא לשלוח רישיון\nתודה על הסבלנות, חסר גם דוח שמאי",
+    );
+  });
+});
+
+describe("noteHeadline", () => {
+  test("a whole stored email becomes one short line", () => {
+    expect(noteHeadline(INSURER_REPLY)).toBe("נפתחה תביעת הסדר מס 1234567 · טרם אושרה עד קבלת חוסרים+רשיון רכב בתוקף");
+  });
+
+  test("clips at the limit", () => {
+    const out = noteHeadline("א".repeat(200), 140)!;
+    expect(out).toHaveLength(141);
+    expect(out.endsWith("…")).toBe(true);
+  });
+
+  test("empty → null", () => {
+    expect(noteHeadline(null)).toBeNull();
+    expect(noteHeadline("   ")).toBeNull();
+  });
+});
 
 const inbound = { direction: "inbound" as const, handled_at: null };
 const sentClaim = { handlingEffective: "sent" as const, closed: false };
@@ -47,13 +105,19 @@ describe("emailTargets", () => {
 });
 
 describe("prefillNote", () => {
-  test("trims and collapses blank runs", () => {
-    expect(prefillNote("  שלום,\r\n\r\n\r\n\r\nנא לשלוח דוח שמאי  ")).toBe("שלום,\n\nנא לשלוח דוח שמאי");
+  test("drops the greeting and collapses blank runs", () => {
+    expect(prefillNote("  שלום,\r\n\r\n\r\n\r\nנא לשלוח דוח שמאי\r\n\r\n\r\n\r\nוגם רישיון  ")).toBe(
+      "נא לשלוח דוח שמאי\n\nוגם רישיון",
+    );
   });
 
-  test("cuts a long body at the limit with an ellipsis", () => {
-    const out = prefillNote("א".repeat(700), 600);
-    expect(out).toHaveLength(601);
+  test("leaves out the signature and the quoted original", () => {
+    expect(prefillNote(INSURER_REPLY)).toBe("נפתחה תביעת הסדר מס 1234567\nטרם אושרה עד קבלת חוסרים+רשיון רכב בתוקף");
+  });
+
+  test("cuts a long body at the limit (300 by default) with an ellipsis", () => {
+    const out = prefillNote("א".repeat(700));
+    expect(out).toHaveLength(301);
     expect(out.endsWith("…")).toBe(true);
   });
 
