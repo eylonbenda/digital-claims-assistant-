@@ -46,6 +46,9 @@ describe("replySubject", () => {
     expect(replySubject("  Re : x")).toBe("Re : x");
     expect(replySubject("  [OpenTik]  x ")).toBe("RE: x");
     expect(replySubject("  x")).toBe("RE: x");
+    expect(replySubject("FW: x")).toBe("RE: FW: x");
+    expect(replySubject("העבר: x")).toBe("RE: העבר: x");
+    expect(replySubject("AW: x")).toBe("AW: x");
   });
   it("adds RE: otherwise", () => {
     expect(replySubject("x")).toBe("RE: x");

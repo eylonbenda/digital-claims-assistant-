@@ -3,7 +3,6 @@ import { OUTBOUND_MAX_BYTES, overBudget } from "./budget";
 import { addressOf } from "./classify";
 import { inboundAddress } from "./config";
 import { EMAIL_COPY } from "./copy";
-import { stripReplyPrefix } from "./display";
 import type { EmailRow } from "./load";
 import { SEND_ERROR, fromHeader, type SendPlan } from "./send";
 
@@ -42,10 +41,12 @@ export function allowedRecipients(
   return out;
 }
 
-// Already a reply when the shared RE:/FW: prefix regex (display.ts) strips something.
+// Only the reply family counts as "already a reply"; FW:/Fwd:/העבר: still get RE:.
+const REPLY_FAMILY = /^\s*(re|aw|השב|תשובה)\s*:/i;
+
 export function replySubject(subject: string): string {
   const s = subject.trim().replace(/^\[OpenTik\]\s+/, "").trim();
-  return stripReplyPrefix(s) !== s ? s : `RE: ${s}`;
+  return REPLY_FAMILY.test(s) ? s : `RE: ${s}`;
 }
 
 /** Longest plain-text body accepted, in characters. */
