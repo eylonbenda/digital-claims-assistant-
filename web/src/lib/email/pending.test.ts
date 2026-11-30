@@ -116,7 +116,7 @@ describe("isBusinessReply", () => {
   const biz = (subject: string) => ({ direction: "inbound" as const, kind: "business" as const, subject, handled_at: null });
 
   test("the clerk answering our copy, or the insurer, is the business's own move", () => {
-    const reply = biz("[OpenTik] RE:[זהירות מייל חיצוני] : הודעה על תאונה — רכב 41815703");
+    const reply = biz("[OpenTik] RE:[זהירות מייל חיצוני] : הודעה על תאונה — רכב 12345678");
     expect(isBusinessReply(reply)).toBe(true);
     expect(isPendingEmail(reply, open)).toBe(false);
     expect(isBusinessReply(biz("RE: תביעה"))).toBe(true);
