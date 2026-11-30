@@ -47,6 +47,7 @@ import { loadClaimEmails, loadEmailFeature } from "@/lib/email/load";
 import { isPendingEmail, noteHeadline } from "@/lib/email/pending";
 import { addressOf } from "@/lib/email/classify";
 import { allowedRecipients } from "@/lib/email/compose-send";
+import { sendCutoff } from "@/lib/email/compose-files";
 import { docLabel } from "@/lib/claims/doc-labels";
 import { activeDocuments, supersededDocuments } from "@/lib/claims/active-documents";
 
@@ -456,9 +457,16 @@ export default async function ClaimDetailPage({
       return {
         id: d.id as string,
         label: n > 1 ? `${docLabel(type)} (${i}/${n})` : docLabel(type),
+        uploadedAt: d.uploaded_at as string,
       };
     });
   })();
+  // Files after the insurer last got the whole claim are listed first in the form.
+  const composeSentCutoff = sendCutoff(
+    (timelineEventRows ?? []).filter((e) => e.type === "submission_confirmed").map((e) => String(e.created_at)),
+    claim.submitted_at ?? null,
+  );
+  const composeKnownDocIds = [...(rows ?? []).map((d) => d.id as string), ...(replacedRows ?? []).map((d) => d.id as string)];
   // The insurer the claim was sent to: the client's own on own_policy, the at-fault one otherwise.
   const sentToKey =
     claim.claim_type === "own_policy"
@@ -647,6 +655,8 @@ export default async function ClaimDetailPage({
                   demandAmount={amounts?.demand_amount ?? null}
                   paidSoFar={amounts?.paid_amount ?? null}
                   documents={composeDocuments}
+                  composeSentCutoff={composeSentCutoff}
+                  knownDocIds={composeKnownDocIds}
                   recipients={composeRecipients}
                   defaultRecipient={composeDefaultRecipient}
                   ccLabel={emailFeature?.claimsMailbox ?? null}
@@ -737,6 +747,8 @@ export default async function ClaimDetailPage({
                   demandAmount={amounts?.demand_amount ?? null}
                   paidSoFar={amounts?.paid_amount ?? null}
                   documents={composeDocuments}
+                  composeSentCutoff={composeSentCutoff}
+                  knownDocIds={composeKnownDocIds}
                   recipients={composeRecipients}
                   defaultRecipient={composeDefaultRecipient}
                   ccLabel={emailFeature?.claimsMailbox ?? null}

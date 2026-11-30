@@ -727,3 +727,15 @@ cd web ; npm run dev
 - **Ingest stores the insurer's single Reply-To and the References chain** (`reply_to`, `references`), so replies thread and go to where the insurer asked.
 - New modules: `lib/email/compose-send.ts` (pure planner), `lib/email/claim-files.ts`, `lib/handling/persist.ts`. Unit-tested: `compose-send.test.ts` plus new route/ingest/store cases.
 - Spec: [superpowers/specs/2026-11-30-reply-from-claim-design.md](superpowers/specs/2026-11-30-reply-from-claim-design.md), plan: [superpowers/plans/2026-11-30-reply-from-claim.md](superpowers/plans/2026-11-30-reply-from-claim.md).
+
+### Done since last sync (2026-11-30 — attach from the computer; soft replace)
+- ⚠️ **This branch adds `web/db/migrations/019_document_superseded.sql`. Apply it to dev AND prod (`claims-pilot`) BEFORE merging.** It adds `claim_documents.superseded_at` / `superseded_by`. Unlike 017/018 this is **not** deploy-before-migration safe: every document read filters on `superseded_at`, so without the column the claim page, submissions and sends fail. The migration-guard label must only be added once `/api/health` reports `019`.
+- **A newer upload of a single-file type replaces the old one, softly.** `SINGLE_FILE_TYPES` (`lib/claims/agent-doc-types.ts`) covers 11 types: vehicle licence, ID card, bank details, no-claim confirmation, insurance history, lien release, info consent, power of attorney, VAT offset, police report and loss confirmation. Invoices, receipts, appraiser reports, payment notices, the demand form, the driving licence (two sides), photos and "other" keep stacking. `supersedeOthers` (`lib/claims/replace.ts`) runs after every agent upload (`POST /documents`, `from-email`) and after a retype (PATCH). It marks the older active rows superseded, writes `document_replaced`, and never fails the upload. The client intake (`POST /api/claims/documents`) still only appends. `POST /api/claims/[id]/documents/[docId]/restore` brings one back (`document_restored`), leaving both in force.
+- **Every document read goes through `activeDocuments()`** (`lib/claims/active-documents.ts`). `active-documents.test.ts` scans `web/src` and fails on a `claim_documents` read that bypasses it. The allow-list covers DELETE/PATCH targets, claim deletion and restore.
+- **The UI says so and allows undo.** The drop zone and the upload dialog show "החליף את <סוג> הקודם · ביטול". The files tab has a collapsed "הוחלפו (n)" list with "שחזר".
+- **The compose form attaches files from the computer.**
+  - "צירוף קובץ מהמחשב" uploads each file to the claim (auto-typed) and checks it.
+  - On a sent claim, files are split by the last full submission (`sendCutoff`): "קבצים שנוספו לתיק אחרי השליחה" are listed, and "קבצים שכבר נשלחו" are collapsed.
+  - Pure helpers live in `lib/email/compose-files.ts`.
+- Not verified in a browser: 019 wasn't applied in dev at build time.
+- Spec: [superpowers/specs/2026-11-30-compose-upload-replace-design.md](superpowers/specs/2026-11-30-compose-upload-replace-design.md), plan: [superpowers/plans/2026-11-30-compose-upload-replace.md](superpowers/plans/2026-11-30-compose-upload-replace.md).
