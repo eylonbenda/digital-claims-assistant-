@@ -78,19 +78,23 @@ function failed(what: string, error: { code?: string | null; message: string }):
 
 // Read apart from the rows on purpose, like the handled state: before migrations 017/018
 // this query fails, and the mail must still render — just without a copy status or the
-// reply headers.
+// reply headers. Falls back to the 017 column alone so a missing 018 costs only the latter.
 async function withLateColumns(supabase: SupabaseClient, rows: EmailRow[]): Promise<EmailRow[]> {
   const ids = rows.filter((r) => r.direction === "inbound").map((r) => r.id);
   if (!ids.length) return rows;
-  const { data, error } = await supabase
+  type Late = { id: string; forward_status: string | null; reply_to?: string | null; references?: string[] | null };
+  let { data, error } = (await supabase
     .from("claim_emails")
     .select("id, forward_status, reply_to, references")
-    .in("id", ids);
+    .in("id", ids)) as { data: Late[] | null; error: { message: string } | null };
   if (error) {
-    console.error(
-      `email forward-status/reply-header read failed (${error.message}) — check that migrations 017_claim_email_forward.sql and 018_claim_email_reply_to.sql have been applied`,
-    );
-    return rows;
+    // 018 not applied yet: keep the copy status (017) and drop only the reply headers.
+    console.error(`email reply-header read failed (${error.message}) — check that migration 018_claim_email_reply_to.sql has been applied`);
+    ({ data, error } = (await supabase.from("claim_emails").select("id, forward_status").in("id", ids)) as { data: Late[] | null; error: { message: string } | null });
+    if (error) {
+      console.error(`email forward-status read failed (${error.message}) — check that migration 017_claim_email_forward.sql has been applied`);
+      return rows;
+    }
   }
   const by = new Map((data ?? []).map((d) => [d.id as string, d]));
   return rows.map((r) => {

@@ -10,8 +10,8 @@ const ROW = {
 
 type Res = { data: unknown; error: { message: string } | null };
 // Answers the reads of loadClaimEmails in order: the rows, the handled state, the copy status.
-function client(handled: Res, forward: Res = { data: [], error: null }): SupabaseClient {
-  const results = [{ data: [ROW], error: null }, handled, forward];
+function client(handled: Res, forward: Res = { data: [], error: null }, retry: Res = { data: null, error: { message: "still failing" } }): SupabaseClient {
+  const results = [{ data: [ROW], error: null }, handled, forward, retry];
   const chain = () => {
     const result = results.shift();
     const q: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve(result).then(ok) };
@@ -56,7 +56,7 @@ describe("loadClaimEmails — mailbox copy status", () => {
     const rows = await loadClaimEmails(client(ok, { data: null, error: { message: "column forward_status does not exist" } }), "c1");
     expect(rows).toHaveLength(1);
     expect(rows?.[0].forward_status).toBeNull();
-    expect(err.mock.calls[0][0]).toContain("017_claim_email_forward.sql");
+    expect(err.mock.calls.at(-1)?.[0]).toContain("017_claim_email_forward.sql");
     err.mockRestore();
   });
 
@@ -80,6 +80,18 @@ describe("loadClaimEmails — reply headers", () => {
     const rows = await loadClaimEmails(client(ok, { data: null, error: { message: "column reply_to does not exist" } }), "c1");
     expect(rows).toHaveLength(1);
     expect(rows?.[0]).toMatchObject({ reply_to: null, references: null, forward_status: null });
+    expect(err.mock.calls[0][0]).toContain("018");
+    expect(err.mock.calls[1][0]).toContain("017");
+    err.mockRestore();
+  });
+
+  test("017 applied, 018 missing: the copy status survives, the reply headers are null", async () => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => {});
+    const rows = await loadClaimEmails(
+      client(ok, { data: null, error: { message: "column reply_to does not exist" } }, { data: [{ id: "e1", forward_status: "failed" }], error: null }), "c1",
+    );
+    expect(rows?.[0]).toMatchObject({ forward_status: "failed", reply_to: null, references: null });
+    expect(err).toHaveBeenCalledTimes(1);
     expect(err.mock.calls[0][0]).toContain("018");
     err.mockRestore();
   });
