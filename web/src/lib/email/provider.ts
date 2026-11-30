@@ -15,7 +15,7 @@ export type OutgoingEmail = {
   from: string;
   to: string;
   cc?: string[];
-  replyTo?: string;
+  replyTo?: string | string[];
   subject: string;
   text: string;
   headers?: Record<string, string>;
@@ -30,7 +30,7 @@ export async function sendEmail(cfg: EmailConfig, email: OutgoingEmail): Promise
     subject: email.subject,
     text: email.text,
     ...(email.cc?.length ? { cc: email.cc } : {}),
-    ...(email.replyTo ? { replyTo: email.replyTo } : {}),
+    ...(email.replyTo?.length ? { replyTo: email.replyTo } : {}),
     ...(email.headers ? { headers: email.headers } : {}),
     ...(email.attachments?.length
       ? { attachments: email.attachments.map((a) => ({ filename: a.filename, content: Buffer.from(a.content) })) }

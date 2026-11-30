@@ -3,7 +3,7 @@
 // docs/superpowers/specs/2026-11-28-email-timeline-design.md §2.
 import { isHandlingStatus, type HandlingStatus } from "@/lib/handling/types";
 import type { EmailRow } from "./load";
-import { isAutoEmail, isPendingEmail, type PendingClaim } from "./pending";
+import { isAutoEmail, isBusinessReply, isPendingEmail, type PendingClaim } from "./pending";
 
 export type TimelineEvent = {
   type: "submission_confirmed" | "handling_changed";
@@ -12,7 +12,7 @@ export type TimelineEvent = {
 };
 
 export type TimelineItem =
-  | { kind: "email"; at: string; email: EmailRow; pending: boolean; auto: boolean }
+  | { kind: "email"; at: string; email: EmailRow; pending: boolean; auto: boolean; ours: boolean }
   | { kind: "status"; at: string; to: HandlingStatus; note: string | null }
   | { kind: "gap"; days: number; waiting: boolean };
 
@@ -39,7 +39,7 @@ export function buildTimeline(
   const entries: Entry[] = [
     ...emails.map((email): Entry => ({
       kind: "email", at: email.received_at, email,
-      pending: isPendingEmail(email, opts.claim), auto: isAutoEmail(email),
+      pending: isPendingEmail(email, opts.claim), auto: isAutoEmail(email), ours: isBusinessReply(email),
     })),
     ...events.flatMap((e): Entry[] => {
       const to = e.type === "submission_confirmed" ? "sent" : e.payload_json?.to;
@@ -69,7 +69,7 @@ export function buildTimeline(
 
   // Still waiting on the insurer: the claim is out, open, and the last word isn't theirs.
   const last = entries[entries.length - 1];
-  const theirs = last?.kind === "email" && last.email.direction === "inbound" && !last.auto;
+  const theirs = last?.kind === "email" && last.email.direction === "inbound" && !last.auto && !last.ours;
   if (last && !theirs && opts.claim.handlingEffective && !opts.claim.closed) {
     // Counted from our last real step: an auto-reply is not the insurer moving.
     const since = [...entries].reverse().find((e) => !(e.kind === "email" && e.auto)) ?? last;

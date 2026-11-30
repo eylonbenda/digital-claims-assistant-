@@ -109,3 +109,13 @@ describe("buildTimeline", () => {
     expect(visible[0].kind).toBe("email");
   });
 });
+
+describe("buildTimeline — the business's own replies", () => {
+  it("are ours: not pending, and the wait for the insurer goes on", () => {
+    const own = mail({ received_at: day(4), kind: "business", from_addr: "office@garage.co.il", subject: "[OpenTik] RE: תביעה" });
+    const r = buildTimeline([own, outbound(day(6))], [], { now: NOW, claim: sent });
+    expect(r.pendingCount).toBe(0);
+    expect(r.items[1]).toMatchObject({ kind: "email", ours: true, pending: false });
+    expect(kinds(r.items)).toEqual(["email:outbound", "email:inbound", "gap:4w"]);
+  });
+});

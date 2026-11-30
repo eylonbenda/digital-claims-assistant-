@@ -46,6 +46,7 @@ export const EMAIL_COPY = {
   },
   statusPrefix: "סטטוס:",
   autoReply: "הודעה אוטומטית",
+  fromBusiness: "נשלח מתיבת העסק",
   autoUpdateAnyway: "לעדכן סטטוס בכל זאת",
   showQuoted: "הצגת ההודעה המקורית",
   showEarlier: (n: number) => `הצגת ${n} פריטים קודמים`,

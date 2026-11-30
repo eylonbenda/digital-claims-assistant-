@@ -253,6 +253,7 @@ describe("planForward", () => {
     expect(planForward(email, "Claims@Garage.co.il", DOMAIN, "cohen-x7k2")).toEqual({
       to: "claims@garage.co.il",
       from: "OpenTik <cohen-x7k2@in.example.com>",
+      replyTo: ["dana@fnx.co.il", "cohen-x7k2@in.example.com"],
       subject: `${FORWARD_SUBJECT_PREFIX}RE: תביעה — 6e7e3dc4`,
       text: "התקבל מייל מאת dana@fnx.co.il.\n\nקיבלנו.",
     });
@@ -262,6 +263,11 @@ describe("planForward", () => {
     expect(planForward({ ...email, text: null }, "claims@garage.co.il", DOMAIN, "a")?.text).toBe(
       "התקבל מייל מאת dana@fnx.co.il.",
     );
+  });
+
+  it("replies to the copy reach the insurer, and still us", () => {
+    expect(planForward(email, "claims@garage.co.il", DOMAIN, "a")?.replyTo).toEqual(["dana@fnx.co.il", "a@in.example.com"]);
+    expect(planForward({ ...email, from: "" }, "claims@garage.co.il", DOMAIN, "a")?.replyTo).toEqual(["a@in.example.com"]);
   });
 
   it("does nothing without a claims mailbox", () => {

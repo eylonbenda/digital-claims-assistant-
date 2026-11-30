@@ -1,5 +1,7 @@
 import { describe, expect, test } from "vitest";
-import { HANDLED_AUTO, emailTargets, canUnassign, isAutoEmail, isPendingEmail, prefillNote } from "./pending";
+import {
+  HANDLED_AUTO, emailTargets, canUnassign, isAutoEmail, isBusinessReply, isForwardSubject, isPendingEmail, prefillNote,
+} from "./pending";
 
 const inbound = { direction: "inbound" as const, handled_at: null };
 const sentClaim = { handlingEffective: "sent" as const, closed: false };
@@ -96,5 +98,29 @@ describe("isAutoEmail — review fix", () => {
   test("an auto-ack the clerk set a status from is a decided email, not an automatic one", () => {
     expect(isAutoEmail({ direction: "inbound", handled_as: "docs_requested", match_method: "auto_ack" })).toBe(false);
     expect(isAutoEmail({ direction: "inbound", handled_as: "none", match_method: "auto_ack" })).toBe(true);
+  });
+});
+
+describe("isBusinessReply", () => {
+  const open = { handlingEffective: "sent" as const, closed: false };
+  const biz = (subject: string) => ({ direction: "inbound" as const, kind: "business" as const, subject, handled_at: null });
+
+  test("the clerk answering our copy, or the insurer, is the business's own move", () => {
+    const reply = biz("[OpenTik] RE:[זהירות מייל חיצוני] : הודעה על תאונה — רכב 41815703");
+    expect(isBusinessReply(reply)).toBe(true);
+    expect(isPendingEmail(reply, open)).toBe(false);
+    expect(isBusinessReply(biz("RE: תביעה"))).toBe(true);
+  });
+
+  test("a forward from the business mailbox still carries the insurer's answer", () => {
+    for (const s of ["FW: תביעה", "Fwd: תביעה", "הועבר: תביעה", "[זהירות מייל חיצוני] : FW: תביעה"]) {
+      expect(isForwardSubject(s)).toBe(true);
+      expect(isPendingEmail(biz(s), open)).toBe(true);
+    }
+  });
+
+  test("insurer mail is never a business reply", () => {
+    expect(isBusinessReply({ direction: "inbound", kind: "insurer", subject: "RE: x" })).toBe(false);
+    expect(isBusinessReply({ direction: "outbound", kind: "business", subject: "x" })).toBe(false);
   });
 });

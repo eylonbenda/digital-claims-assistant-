@@ -2,7 +2,7 @@ import { addressOf } from "./classify";
 import { inboundAddress } from "./config";
 import type { InboundEmail } from "./types";
 
-export type ForwardPlan = { to: string; from: string; subject: string; text: string };
+export type ForwardPlan = { to: string; from: string; replyTo: string[]; subject: string; text: string };
 
 // What happened to the business-mailbox copy of one inbound message (migration 017).
 export type ForwardStatus = "sent" | "already_has_it" | "no_mailbox" | "failed";
@@ -36,9 +36,15 @@ export function planForward(
   if (!to) return null;
   const sender = addressOf(email.from) || email.from.trim() || "שולח לא ידוע";
   const body = email.text?.trim() ?? "";
+  const ours = inboundAddress(alias, inboundDomain.toLowerCase());
+  // The copy comes from our address, so a plain "Reply" on it would reach only us
+  // and never the insurer (seen in the pilot 2026-11-30). Reply-To sends the answer
+  // to the original sender, and to us so it is still filed on the claim.
+  const original = addressOf(email.from);
   return {
     to,
-    from: `OpenTik <${inboundAddress(alias, inboundDomain.toLowerCase())}>`,
+    from: `OpenTik <${ours}>`,
+    replyTo: original && original !== ours ? [original, ours] : [ours],
     subject: `${FORWARD_SUBJECT_PREFIX}${email.subject}`,
     text: `התקבל מייל מאת ${sender}.${body ? `\n\n${body}` : ""}`,
   };
