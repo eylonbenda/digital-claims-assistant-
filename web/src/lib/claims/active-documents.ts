@@ -21,4 +21,5 @@ export const ACTIVE_DOCS_ALLOW: { file: string; reason: string }[] = [
     reason: "PATCH loads its target whatever its state; DELETE needs every row on the path for deletionPlan",
   },
   { file: "app/api/claims/[id]/route.ts", reason: "deleting a claim removes every stored object, replaced ones too" },
+  { file: "app/api/claims/[id]/documents/[docId]/restore/route.ts", reason: "restores a replaced row, read by id whatever its state" },
 ];

@@ -62,6 +62,8 @@ vi.mock("@/lib/supabase/service", () => ({
 }));
 
 const runEngine = vi.fn(async () => null);
+const supersedeOthers = vi.fn(async (..._a: unknown[]) => [] as { id: string; uploaded_at: string }[]);
+vi.mock("@/lib/claims/replace", () => ({ supersedeOthers: (...a: unknown[]) => supersedeOthers(...a) }));
 vi.mock("@/lib/tasks/runner", () => ({ runEngine: (...a: unknown[]) => runEngine(...(a as [])) }));
 vi.mock("@/lib/observability/report", () => ({
   reportError: async () => {},
@@ -81,6 +83,18 @@ beforeEach(() => {
   state.siblings = [];
   state.writes = [];
   runEngine.mockClear();
+  supersedeOthers.mockClear();
+});
+
+describe("PATCH — retype replaces", () => {
+  it("retyping into a single-file type replaces the older one", async () => {
+    const old = [{ id: "o1", uploaded_at: "2026-11-20T10:00:00Z" }];
+    supersedeOthers.mockResolvedValueOnce(old);
+    const res = await patch({ type: "vehicle_reg" });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, type: "vehicle_reg", replaced: old });
+    expect(supersedeOthers.mock.calls[0][1]).toMatchObject({ claimId: "c1", type: "vehicle_reg", newId: "d1" });
+  });
 });
 
 describe("DELETE /api/claims/[id]/documents/[docId]", () => {

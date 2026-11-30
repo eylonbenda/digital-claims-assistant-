@@ -6,6 +6,7 @@ import { AGENT_DOC_TYPES } from "@/lib/claims/agent-doc-types";
 import { sniffFileType } from "@/lib/files/sniff";
 import { recordDocAmounts, wantsDocAmounts } from "@/lib/demand/suggest-on-file";
 import { deletionPlan, type FileRow } from "@/lib/claims/shared-files";
+import { supersedeOthers } from "@/lib/claims/replace";
 
 export const runtime = "nodejs";
 // Re-filing a document as the appraiser report or fee invoice reads its amounts (bounded at 25s).
@@ -106,7 +107,7 @@ export async function PATCH(request: Request, { params }: Ctx) {
   const owned = await loadOwned(id, docId);
   if (owned.error) return owned.error;
   const { doc, claimType } = owned;
-  if (doc.type === type) return Response.json({ ok: true, type });
+  if (doc.type === type) return Response.json({ ok: true, type, replaced: [] });
 
   const svc = createServiceClient();
   const { error: upErr } = await svc.from("claim_documents").update({ type }).eq("id", doc.id);
@@ -121,6 +122,8 @@ export async function PATCH(request: Request, { params }: Ctx) {
 
   // The doc now satisfies its new type — let the engine complete what it covers.
   await runEngine(id, { type: "doc_uploaded", docType: type });
+  // Corrected into a single-file type that already has a file: this one replaces it.
+  const replaced = await supersedeOthers(svc, { claimId: id, type, newId: doc.id, where: ROUTE });
 
   // A file corrected to the appraiser report or fee invoice gets the same reading an upload does.
   // Best-effort: a missing object or unreadable file only means no suggestion.
@@ -133,5 +136,5 @@ export async function PATCH(request: Request, { params }: Ctx) {
     }
   }
 
-  return Response.json({ ok: true, type });
+  return Response.json({ ok: true, type, replaced });
 }
