@@ -20,10 +20,11 @@ export async function applyHandlingPlan(
   svc: SupabaseClient,
   claim: HandlingClaim,
   plan: HandlingPlan,
-  opts: { emailId: string | null },
+  opts: { emailId: string | null; where?: string },
 ): Promise<{ ok: true; status: string } | { ok: false; conflict: true } | { ok: false; error: unknown }> {
   const id = claim.id;
   const emailId = opts.emailId;
+  const where = opts.where ?? "/api/claims/[id]/handling";
 
   const update: Record<string, unknown> = { ...plan.update };
   if (plan.summaryPatch) {
@@ -67,7 +68,7 @@ export async function applyHandlingPlan(
       .from("claim_emails")
       .update({ handled_at: new Date().toISOString(), handled_as: plan.update.handling_status })
       .eq("id", emailId);
-    if (handledErr) await reportError("/api/claims/[id]/handling", handledErr, { claimId: id, step: "email_handled" });
+    if (handledErr) await reportError(where, handledErr, { claimId: id, step: "email_handled" });
   }
 
   // A reverted send leaves its follow-up task moot — close open ones so the
@@ -78,7 +79,7 @@ export async function applyHandlingPlan(
       .update({ status: "done", completed_at: new Date().toISOString() })
       .eq("claim_id", id)
       .neq("status", "done")
-      .like("key", "follow\_up\_%");
+      .like("key", "follow\\_up\\_%");
   }
 
   // Each status has its own next step and date: swap the follow-up task for it.
