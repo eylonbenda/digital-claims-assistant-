@@ -16,6 +16,7 @@ import { DuplicateSendError, sendEmail } from "@/lib/email/provider";
 import { SEND_ERROR } from "@/lib/email/send";
 import { reportError } from "@/lib/observability/report";
 import type { ClaimType } from "@/lib/tasks/types";
+import { activeDocuments } from "@/lib/claims/active-documents";
 
 const WHERE = "/api/claims/[id]/emails/send";
 const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
@@ -143,9 +144,9 @@ export async function POST(
   // Every file must be this claim's (RLS-scoped read, filtered by claim).
   let docRows: { id: string; type: string; storage_path: string; mime: string | null }[] = [];
   if (documentIds.length) {
-    const { data } = await supabase
+    const { data } = await activeDocuments(supabase
       .from("claim_documents")
-      .select("id, type, storage_path, mime")
+      .select("id, type, storage_path, mime"))
       .eq("claim_id", id)
       .in("id", documentIds);
     docRows = (data ?? []) as typeof docRows;
@@ -304,7 +305,7 @@ export async function POST(
   if (body.completions === true && files.length && effective === "docs_requested") {
     completions = "skipped";
     try {
-      const { data: allDocs } = await supabase.from("claim_documents").select("type").eq("claim_id", id);
+      const { data: allDocs } = await activeDocuments(supabase.from("claim_documents").select("type")).eq("claim_id", id);
       const handling = planHandlingUpdate({
         to: "sent",
         current: { handling_status: handlingStatus, checklist_state: checklistState, claim_type: claimType, status: claim.status as string },

@@ -48,6 +48,7 @@ import { isPendingEmail, noteHeadline } from "@/lib/email/pending";
 import { addressOf } from "@/lib/email/classify";
 import { allowedRecipients } from "@/lib/email/compose-send";
 import { docLabel } from "@/lib/claims/doc-labels";
+import { activeDocuments } from "@/lib/claims/active-documents";
 
 const BUCKET = "claim-docs";
 const SIGNED_TTL = 60 * 60; // 1h — agent viewing session
@@ -172,9 +173,9 @@ export default async function ClaimDetailPage({
   // RLS-scoped reads (claim_belongs_to_me): the claimant-uploaded docs, the
   // auto-generated accident-notice form(s), and the agent's notes.
   const [{ data: rows }, { data: formRows }, { data: noteRows }, { data: taskRows }, { data: tpRows }, { data: agentRow }, { data: agentKindRow }] = await Promise.all([
-    supabase
+    activeDocuments(supabase
       .from("claim_documents")
-      .select("id, type, storage_path, mime, uploaded_at")
+      .select("id, type, storage_path, mime, uploaded_at"))
       .eq("claim_id", id)
       .order("uploaded_at", { ascending: true }),
     supabase
