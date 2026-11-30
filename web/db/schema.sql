@@ -210,7 +210,11 @@ create table claim_emails (
   -- migration 017: what happened to the copy sent to the business claims_mailbox
   -- (sent | already_has_it | no_mailbox | failed). Null = before 017 / outbound.
   forward_status text check (forward_status in ('sent', 'already_has_it', 'no_mailbox', 'failed')),
-  forward_at timestamptz
+  forward_at timestamptz,
+  -- migration 018: the sender's Reply-To (one bare address) and References (Message-IDs)
+  -- of an inbound email, so a reply goes where they asked and threads under theirs.
+  reply_to text,
+  "references" text[]
 );
 create index claim_emails_agent_claim_idx on claim_emails (agent_id, claim_id, received_at desc);
 create index claim_emails_message_id_idx on claim_emails (message_id);

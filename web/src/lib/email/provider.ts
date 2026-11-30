@@ -87,6 +87,7 @@ export async function readInbound(cfg: EmailConfig, event: ProviderEvent): Promi
     providerId: id,
     messageId: data.message_id || null,
     inReplyTo: headers["in-reply-to"]?.trim() || null,
+    replyTo: headers["reply-to"]?.trim() || null,
     references: splitRefs(headers["references"]),
     from: data.from,
     to: data.to ?? [],

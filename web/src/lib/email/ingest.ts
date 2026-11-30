@@ -1,5 +1,5 @@
 import { INBOUND_MAX_BYTES, overBudget, storageName } from "./budget";
-import { addressOf, classifyKind, isAutoReply, isOwnMail, parseAlias } from "./classify";
+import { addressOf, classifyKind, isAutoReply, isOwnMail, parseAlias, singleReplyTo } from "./classify";
 import { ACK_WINDOW_MS, matchAck, matchClaim, type RecentEmail } from "./match";
 import { HANDLED_AUTO } from "./pending";
 import type { EmailKind, InboundEmail, MatchMethod } from "./types";
@@ -20,6 +20,9 @@ export type EmailRow = {
   text_body: string | null;
   match_method: MatchMethod | null;
   attachments_dropped: boolean;
+  // Migration 018: where a reply should go (one bare address) and the thread's Message-IDs.
+  reply_to: string | null;
+  references: string[] | null;
   // Set only for an automatic reply: stored already handled (migration 015 columns).
   handled_at?: string;
   handled_as?: string;
@@ -128,6 +131,8 @@ export async function ingestInbound(
     text_body: email.text,
     match_method: match?.method ?? null,
     attachments_dropped: dropped && email.attachments.length > 0,
+    reply_to: singleReplyTo(email.replyTo),
+    references: email.references.length ? email.references : null,
     ...(isAutoReply(email.headers) || match?.method === "auto_ack"
       ? { handled_at: (opts.now?.() ?? new Date()).toISOString(), handled_as: HANDLED_AUTO }
       : {}),
