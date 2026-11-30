@@ -69,6 +69,14 @@ describe("markCompletionsFromBusinessReply", () => {
     expect(applyHandlingPlan).not.toHaveBeenCalled();
   });
 
+  it("skipped when the reply went to an appraiser who once mailed the alias, not the insurer", async () => {
+    const appraiser = "appraiser@shamai.example.com";
+    const fromAppraiser: EmailRow = { ...insurerMail, id: "e2", kind: "other", from_addr: appraiser };
+    loadClaimEmails.mockResolvedValue([{ ...reply, to_addrs: [appraiser] }, insurerMail, fromAppraiser]);
+    expect(await markCompletionsFromBusinessReply(svc(), ids)).toBe("skipped");
+    expect(applyHandlingPlan).not.toHaveBeenCalled();
+  });
+
   it("conflict is returned, not thrown", async () => {
     applyHandlingPlan.mockResolvedValue({ ok: false, conflict: true });
     expect(await markCompletionsFromBusinessReply(svc(), ids)).toBe("conflict");

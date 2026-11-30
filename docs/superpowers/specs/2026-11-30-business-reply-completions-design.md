@@ -25,9 +25,11 @@ Marking `sent` when the insurer never got the mail. Before #171 a reply to our c
 **Trigger** (in the inbound webhook, after `ingestInbound` returns `stored`). All of these must hold:
 - the email `isBusinessReply` (inbound, `kind === "business"`, not a forward);
 - it is matched to a claim;
-- it carries at least one real attachment (an attachment row, excluding inline images that the body references as `[cid:…]`, i.e. signature logos);
+- it carries at least one real attachment (an attachment row, excluding inline images that the body references as `[cid:…]`, i.e. signature logos), or its files were dropped as over the inbound budget (`attachments_dropped`): they were sent, only not stored;
 - the claim's effective handling status is `docs_requested`;
-- an insurer address is among its To/Cc: `allowedRecipients(claimEmails, confirmedRecipients)` (the same allow-list the in-system send uses) intersects the reply's `to_addrs ∪ cc_addrs`.
+- an insurer address is among its To/Cc: `insurerAddresses(claimEmails, confirmedRecipients)` intersects the reply's `to_addrs ∪ cc_addrs`. *Revised after review:* this is narrower than the compose allow-list (`allowedRecipients`), which takes anyone who ever mailed the alias (an appraiser, the client). Counted: the submission's confirmed recipient, and the sender and Reply-To of an inbound message that is from an insurer domain or that the clerk set a handling status from.
+
+The same check also runs when the clerk files an unmatched message on a claim from the inbox (`POST /api/emails/[id]/assign`). A business reply whose subject lacked the claim's short id arrives unmatched, and would otherwise never be checked.
 
 **Effect.**
 - `planHandlingUpdate({ to: "sent", … })` + `applyHandlingPlan(svc, claim, plan, { emailId: <the reply's id> })`. This is the same write path as `PATCH /handling` and the in-system send, so tasks, checklist and the `handling_changed` event behave the same.
@@ -35,7 +37,7 @@ Marking `sent` when the insurer never got the mail. Before #171 a reply to our c
 - Undo is the existing revert.
 - Never fails the webhook: errors go to `reportError`, and the email stays stored.
 
-**Warning** (render time, in `ClaimTimeline`). On a business-reply bubble whose To/Cc contains none of the allowed insurer addresses: "התשובה לא נשלחה למבטחת — המבטחת לא מופיעה בנמענים". *My call:* the warning shows with or without an attachment, because a text reply that never reached the insurer is just as lost.
+**Warning** (render time, in `ClaimTimeline`). On a business-reply bubble whose To/Cc contains none of the `insurerAddresses` (no warning when the claim has none): "התשובה לא נשלחה למבטחת — המבטחת לא מופיעה בנמענים". *My call:* the warning shows with or without an attachment, because a text reply that never reached the insurer is just as lost.
 
 ## Left to the builder
 - The exact copy for the bubble note; the warning wording above is a proposal.

@@ -27,6 +27,8 @@ type Props = {
   paidSoFar?: number | null;
   documents: ComposeDocument[];
   recipients: string[];
+  // The addresses known to be the insurer's (insurerAddresses) — narrower than recipients.
+  insurerAddresses: string[];
   defaultRecipient: string | null;
   ccLabel: string | null;
 };
@@ -40,8 +42,8 @@ export default function ClaimTimeline(p: Props) {
   const { items, hiddenCount, pendingCount } = buildTimeline(p.emails, p.events, { now: p.now, claim });
   const outboundRecipients = p.emails.filter((e) => e.direction === "outbound").flatMap((e) => e.to_addrs);
   const ctx = { claimInsurerLabel: p.insurerLabel, outboundRecipients };
-  // The claim's insurer addresses (the same list the compose form offers).
-  const insurerAddresses = new Set(p.recipients.map((r) => addressOf(r).toLowerCase()).filter(Boolean));
+  // The same list the inbound webhook judges a business reply against.
+  const insurerAddresses = new Set(p.insurerAddresses.map((r) => addressOf(r).toLowerCase()).filter(Boolean));
   const canAct = !!p.handlingEffective && !p.claimClosed;
 
   const actions = (e: EmailRow) =>

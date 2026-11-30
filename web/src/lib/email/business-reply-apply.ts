@@ -6,28 +6,32 @@ import { planHandlingUpdate } from "@/lib/handling/apply";
 import { effectiveHandling } from "@/lib/handling/effective";
 import { applyHandlingPlan } from "@/lib/handling/persist";
 import type { ClaimType } from "@/lib/tasks/types";
-import { completionsFromBusinessReply } from "./business-reply";
+import { completionsFromBusinessReply, insurerAddresses } from "./business-reply";
 import { allowedRecipients } from "./compose-send";
 import { loadClaimEmails, type EmailRow } from "./load";
 
 const WHERE = "/api/inbound/email";
 
-/** The claim's insurer addresses: those on its mail, and the submission's confirmed recipients. */
-export async function loadAllowedRecipients(
-  client: SupabaseClient,
-  claimId: string,
-  emails: EmailRow[],
-): Promise<Set<string>> {
+/** The recipients the claim's submission was confirmed as sent to. */
+export async function loadConfirmedRecipients(client: SupabaseClient, claimId: string): Promise<string[]> {
   const { data } = await client
     .from("claim_events")
     .select("payload_json")
     .eq("claim_id", claimId)
     .eq("type", "submission_confirmed");
-  const confirmed = (data ?? []).flatMap((r: { payload_json: unknown }) => {
+  return (data ?? []).flatMap((r: { payload_json: unknown }) => {
     const rec = (r.payload_json as { recipient?: unknown } | null)?.recipient;
     return typeof rec === "string" ? [rec] : [];
   });
-  return allowedRecipients(emails, confirmed);
+}
+
+/** The compose allow-list: the addresses already on the claim, plus the confirmed recipients. */
+export async function loadAllowedRecipients(
+  client: SupabaseClient,
+  claimId: string,
+  emails: EmailRow[],
+): Promise<Set<string>> {
+  return allowedRecipients(emails, await loadConfirmedRecipients(client, claimId));
 }
 
 /**
@@ -55,7 +59,8 @@ export async function markCompletionsFromBusinessReply(
   const claimType = claim.claim_type as ClaimType;
   const handlingStatus = (claim.handling_status as string | null) ?? null;
   const effective = effectiveHandling(handlingStatus, checklist, claimType);
-  const allowed = await loadAllowedRecipients(svc, ids.claimId, emails);
+  // Only addresses known to be the insurer's: a reply to an appraiser is not the completions.
+  const allowed = insurerAddresses(emails, await loadConfirmedRecipients(svc, ids.claimId));
   if (!completionsFromBusinessReply({ email, effective, allowed })) return "skipped";
 
   const { data: docs } = await svc.from("claim_documents").select("type").eq("claim_id", ids.claimId);

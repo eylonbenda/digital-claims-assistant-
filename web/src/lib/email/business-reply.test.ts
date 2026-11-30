@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EmailRow } from "./load";
-import { completionsFromBusinessReply, reachedInsurer, realAttachmentCount } from "./business-reply";
+import { completionsFromBusinessReply, insurerAddresses, reachedInsurer, realAttachmentCount } from "./business-reply";
 
 const INSURER = "claims@insurer.example.com";
 const allowed = new Set([INSURER]);
@@ -47,6 +47,10 @@ describe("completionsFromBusinessReply", () => {
     expect(decide(email)).toBe(false);
   });
 
+  it("files dropped as too large still count as files", () => {
+    expect(decide(reply({ attachments: [], attachments_dropped: true }))).toBe(true);
+  });
+
   it("not with no attachment", () => {
     expect(decide(reply({ attachments: [] }))).toBe(false);
   });
@@ -62,5 +66,41 @@ describe("completionsFromBusinessReply", () => {
   it("not unless docs_requested", () => {
     expect(decide(reply(), "sent")).toBe(false);
     expect(decide(reply(), null)).toBe(false);
+  });
+});
+
+describe("insurerAddresses", () => {
+  const inbound = (over: Partial<EmailRow>) => reply({ kind: "other", to_addrs: ["x@in.example.com"], ...over });
+
+  it("the submission's confirmed recipient counts", () => {
+    expect(insurerAddresses([], ["Claims <CLAIMS@insurer.example.com>"])).toEqual(new Set([INSURER]));
+  });
+
+  it("an insurer-domain sender and its Reply-To count", () => {
+    const set = insurerAddresses([inbound({ kind: "insurer", from_addr: "dana@insurer.example.com", reply_to: "desk@insurer.example.com" })], []);
+    expect(set).toEqual(new Set(["dana@insurer.example.com", "desk@insurer.example.com"]));
+  });
+
+  it("a sender the clerk set a status from counts", () => {
+    const set = insurerAddresses([inbound({ from_addr: "hesder@insurer2.example.com", handled_as: "docs_requested" })], []);
+    expect(set.has("hesder@insurer2.example.com")).toBe(true);
+  });
+
+  it("an appraiser who only mailed the alias does not", () => {
+    const set = insurerAddresses([inbound({ from_addr: "appraiser@shamai.example.com" })], [INSURER]);
+    expect(set.has("appraiser@shamai.example.com")).toBe(false);
+  });
+
+  it("a sender dismissed without a status does not", () => {
+    const set = insurerAddresses([inbound({ from_addr: "appraiser@shamai.example.com", handled_as: "none" })], []);
+    expect(set.size).toBe(0);
+  });
+
+  it("our own outbound recipients and the business's replies do not", () => {
+    const set = insurerAddresses(
+      [reply({ direction: "outbound", to_addrs: ["appraiser@shamai.example.com"] }), reply({ handled_as: "sent" })],
+      [],
+    );
+    expect(set.size).toBe(0);
   });
 });
