@@ -48,6 +48,7 @@ import { isPendingEmail, noteHeadline } from "@/lib/email/pending";
 import { addressOf } from "@/lib/email/classify";
 import { allowedRecipients } from "@/lib/email/compose-send";
 import { sendCutoff } from "@/lib/email/compose-files";
+import { insurerAddresses } from "@/lib/email/business-reply";
 import { docLabel } from "@/lib/claims/doc-labels";
 import { activeDocuments, supersededDocuments } from "@/lib/claims/active-documents";
 
@@ -438,6 +439,7 @@ export default async function ClaimDetailPage({
         })
     : [];
   const composeRecipients = [...allowedRecipients(claimEmails, confirmedRecipients)];
+  const claimInsurerAddresses = [...insurerAddresses(claimEmails, confirmedRecipients)];
   const lastOutboundTo = claimEmails
     .filter((e) => e.direction === "outbound" && e.to_addrs[0] && !e.delivery_failed)
     .sort((a, b) => b.received_at.localeCompare(a.received_at))[0]?.to_addrs[0];
@@ -658,6 +660,7 @@ export default async function ClaimDetailPage({
                   composeSentCutoff={composeSentCutoff}
                   knownDocIds={composeKnownDocIds}
                   recipients={composeRecipients}
+                  insurerAddresses={claimInsurerAddresses}
                   defaultRecipient={composeDefaultRecipient}
                   ccLabel={emailFeature?.claimsMailbox ?? null}
                 />
@@ -750,6 +753,7 @@ export default async function ClaimDetailPage({
                   composeSentCutoff={composeSentCutoff}
                   knownDocIds={composeKnownDocIds}
                   recipients={composeRecipients}
+                  insurerAddresses={claimInsurerAddresses}
                   defaultRecipient={composeDefaultRecipient}
                   ccLabel={emailFeature?.claimsMailbox ?? null}
                 />
