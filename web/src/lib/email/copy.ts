@@ -48,6 +48,8 @@ export const EMAIL_COPY = {
   statusPrefix: "סטטוס:",
   autoReply: "הודעה אוטומטית",
   fromBusiness: "נשלח מתיבת העסק",
+  // A reply from the business mailbox whose To/Cc holds none of the claim's insurer addresses.
+  notToInsurer: "התשובה לא נשלחה למבטחת — המבטחת לא מופיעה בנמענים",
   autoUpdateAnyway: "לעדכן סטטוס בכל זאת",
   showQuoted: "הצגת ההודעה המקורית",
   showEarlier: (n: number) => `הצגת ${n} פריטים קודמים`,

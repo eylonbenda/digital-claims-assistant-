@@ -7,7 +7,8 @@ import { effectiveHandling } from "@/lib/handling/effective";
 import { planHandlingUpdate } from "@/lib/handling/apply";
 import { applyHandlingPlan } from "@/lib/handling/persist";
 import { downloadClaimFiles } from "@/lib/email/claim-files";
-import { allowedRecipients, planClaimEmail, type ClaimEmailMode } from "@/lib/email/compose-send";
+import { planClaimEmail, type ClaimEmailMode } from "@/lib/email/compose-send";
+import { loadAllowedRecipients } from "@/lib/email/business-reply-apply";
 import { emailConfig } from "@/lib/email/config";
 import { EMAIL_COPY } from "@/lib/email/copy";
 import { loadClaimEmails } from "@/lib/email/load";
@@ -108,16 +109,7 @@ export async function POST(
   // The recipients the server allows: addresses already on the claim, never the client's word.
   const emails = await loadClaimEmails(supabase, id);
   if (!emails) return Response.json({ error: "email not configured" }, { status: 503 });
-  const { data: confirmRows } = await supabase
-    .from("claim_events")
-    .select("payload_json")
-    .eq("claim_id", id)
-    .eq("type", "submission_confirmed");
-  const confirmedRecipients = (confirmRows ?? []).flatMap((r) => {
-    const rec = (r.payload_json as { recipient?: unknown } | null)?.recipient;
-    return typeof rec === "string" ? [rec] : [];
-  });
-  const allowed = allowedRecipients(emails, confirmedRecipients);
+  const allowed = await loadAllowedRecipients(supabase, id, emails);
 
   const checklistState = (claim.checklist_state as Record<string, boolean> | null) ?? {};
   const claimType = claim.claim_type as ClaimType;
