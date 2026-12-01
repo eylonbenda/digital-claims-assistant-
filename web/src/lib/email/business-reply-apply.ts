@@ -9,6 +9,7 @@ import type { ClaimType } from "@/lib/tasks/types";
 import { completionsFromBusinessReply, insurerAddresses } from "./business-reply";
 import { allowedRecipients } from "./compose-send";
 import { loadClaimEmails, type EmailRow } from "./load";
+import { activeDocuments } from "@/lib/claims/active-documents";
 
 const WHERE = "/api/inbound/email";
 
@@ -63,7 +64,7 @@ export async function markCompletionsFromBusinessReply(
   const allowed = insurerAddresses(emails, await loadConfirmedRecipients(svc, ids.claimId));
   if (!completionsFromBusinessReply({ email, effective, allowed })) return "skipped";
 
-  const { data: docs } = await svc.from("claim_documents").select("type").eq("claim_id", ids.claimId);
+  const { data: docs } = await activeDocuments(svc.from("claim_documents").select("type")).eq("claim_id", ids.claimId);
   const plan = planHandlingUpdate({
     to: "sent",
     current: { handling_status: handlingStatus, checklist_state: checklist, claim_type: claimType, status: claim.status as string },

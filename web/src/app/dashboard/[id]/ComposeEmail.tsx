@@ -4,8 +4,11 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { EMAIL_COPY as C } from "@/lib/email/copy";
 import { displaySubject } from "@/lib/email/display";
+import { docLabel } from "@/lib/claims/doc-labels";
+import { mergeUploaded, splitBySend, type ComposeDocument } from "@/lib/email/compose-files";
+import ReplacedNote from "./ReplacedNote";
 
-export type ComposeDocument = { id: string; label: string };
+export type { ComposeDocument };
 export type ComposeMode =
   | { replyTo: { emailId: string; to: string; subject: string } }
   | { new: { recipients: string[]; defaultRecipient: string | null } };
@@ -14,6 +17,8 @@ type Props = {
   claimId: string;
   mode: ComposeMode;
   documents: ComposeDocument[];
+  sentCutoff: string | null; // the insurer last got the whole claim (compose-files.ts)
+  knownDocIds: string[]; // every document id on the claim, replaced ones included
   showCompletions: boolean; // handlingEffective === "docs_requested"
   ccLabel: string | null; // business mailbox, for "עותק ל:"
   onClose: () => void;
@@ -58,8 +63,53 @@ export default function ComposeEmail(p: Props) {
   // After a send that may have gone out (409, 500 sent:true, completions skipped) the
   // form must not invite another one.
   const [done, setDone] = useState<string | null>(null);
+  // Files uploaded from this form: stored on the claim (POST /documents, auto-typed)
+  // and checked for this email. What each replaced is shown with an undo.
+  const [uploaded, setUploaded] = useState<ComposeDocument[]>([]);
+  const [replacedBy, setReplacedBy] = useState<Record<string, { type: string; ids: { id: string }[] }>>({});
+  const [uploading, setUploading] = useState(0);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
-  const canSend = !sending && !done && body.trim() !== "" && (!!reply || recipient !== "");
+  const listed = mergeUploaded(
+    p.documents,
+    uploaded,
+    new Set(p.documents.map((d) => d.id)),
+    new Set(p.knownDocIds),
+  );
+  const listedIds = new Set(listed.map((d) => d.id));
+  const uploadedIds = new Set(uploaded.map((d) => d.id));
+  const { since, sent } = splitBySend(listed, p.sentCutoff);
+  // Only files still on the list go out: one a newer upload replaced has dropped off.
+  const toSend = picked.filter((id) => listedIds.has(id));
+
+  const canSend =
+    !sending && !done && uploading === 0 && body.trim() !== "" && (!!reply || recipient !== "");
+
+  async function attach(files: File[]) {
+    setUploadError(null);
+    for (const file of files) {
+      setUploading((n) => n + 1);
+      const fd = new FormData();
+      fd.append("type", "auto");
+      fd.append("file", file);
+      const res = await fetch(`/api/claims/${p.claimId}/documents`, { method: "POST", body: fd }).catch(() => null);
+      const json = (await res?.json().catch(() => null)) as
+        | { id?: string; type?: string; error?: string; replaced?: { id: string }[] }
+        | null;
+      setUploading((n) => n - 1);
+      if (!res?.ok || !json?.id || !json.type) {
+        setUploadError(json?.error ?? C.uploadFailed);
+        continue;
+      }
+      const doc = { id: json.id, label: docLabel(json.type) + C.newFileSuffix, uploadedAt: new Date().toISOString() };
+      setUploaded((cur) => [doc, ...cur]);
+      setPicked((cur) => [...cur, doc.id]);
+      if (json.replaced?.length) setReplacedBy((cur) => ({ ...cur, [doc.id]: { type: json.type!, ids: json.replaced! } }));
+    }
+    if (fileRef.current) fileRef.current.value = "";
+    router.refresh(); // the checklist and files tab pick the new file up
+  }
 
   function toggle(id: string) {
     setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
@@ -76,8 +126,8 @@ export default function ComposeEmail(p: Props) {
       body: JSON.stringify({
         ...(reply ? { replyTo: reply.emailId } : { recipient }),
         body,
-        documentIds: picked,
-        completions: p.showCompletions && picked.length > 0 ? completions : undefined,
+        documentIds: toSend,
+        completions: p.showCompletions && toSend.length > 0 ? completions : undefined,
         idempotencyKey,
         confirmed: true,
       }),
@@ -105,6 +155,24 @@ export default function ComposeEmail(p: Props) {
     // 400/404/502/network: the same key stays, so a retry cannot double-send. A 502 or a
     // lost response may already be with the insurer, so it never reads as "not sent".
     setError(res && res.status < 500 && typeof data?.error === "string" ? data.error : C.claimSendUncertain);
+  }
+
+  function fileRow(d: ComposeDocument) {
+    const rep = uploadedIds.has(d.id) ? replacedBy[d.id] : undefined;
+    return (
+      <div key={d.id}>
+        <label className="flex items-center gap-2 text-xs">
+          <input
+            type="checkbox"
+            checked={picked.includes(d.id)}
+            onChange={() => toggle(d.id)}
+            disabled={sending || !!done}
+          />
+          <span>{d.label}</span>
+        </label>
+        {rep && <span className="ms-6 block"><ReplacedNote claimId={p.claimId} type={rep.type} replaced={rep.ids} /></span>}
+      </div>
+    );
   }
 
   return (
@@ -152,23 +220,39 @@ export default function ComposeEmail(p: Props) {
         aria-label={C.bodyLabel}
         className="w-full rounded-lg border border-line p-2 text-sm"
       />
-      {p.documents.length > 0 && (
+      <div className="space-y-1">
+        <input
+          ref={fileRef}
+          type="file"
+          multiple
+          accept="image/*,application/pdf,.heic"
+          className="hidden"
+          onChange={(e) => void attach(Array.from(e.target.files ?? []))}
+        />
+        <button
+          type="button"
+          onClick={() => fileRef.current?.click()}
+          disabled={sending || !!done}
+          className="rounded-lg border border-brand/30 px-3 py-1 text-xs font-medium text-brand hover:bg-brand-soft disabled:opacity-50"
+        >
+          ＋ {C.attachFromComputer}
+        </button>
+        {uploading > 0 && <p className="text-xs text-muted">{C.uploadingFile}</p>}
+        {uploadError && <p role="alert" className="text-xs text-red-700">{uploadError}</p>}
+      </div>
+      {since.length > 0 && (
         <fieldset className="space-y-1">
-          <legend className="text-xs font-medium text-ink">{C.filesFromClaim}</legend>
-          {p.documents.map((d) => (
-            <label key={d.id} className="flex items-center gap-2 text-xs">
-              <input
-                type="checkbox"
-                checked={picked.includes(d.id)}
-                onChange={() => toggle(d.id)}
-                disabled={sending || !!done}
-              />
-              <span>{d.label}</span>
-            </label>
-          ))}
+          <legend className="text-xs font-medium text-ink">{p.sentCutoff ? C.filesSinceSend : C.filesFromClaim}</legend>
+          {since.map((d) => fileRow(d))}
         </fieldset>
       )}
-      {p.showCompletions && picked.length > 0 && (
+      {sent.length > 0 && (
+        <details>
+          <summary className="cursor-pointer text-xs text-muted">{C.filesAlreadySent} ({sent.length})</summary>
+          <div className="mt-1 space-y-1">{sent.map((d) => fileRow(d))}</div>
+        </details>
+      )}
+      {p.showCompletions && toSend.length > 0 && (
         <label className="flex items-center gap-2 text-xs">
           <input
             type="checkbox"

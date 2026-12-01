@@ -47,8 +47,10 @@ import { loadClaimEmails, loadEmailFeature } from "@/lib/email/load";
 import { isPendingEmail, noteHeadline } from "@/lib/email/pending";
 import { addressOf } from "@/lib/email/classify";
 import { allowedRecipients } from "@/lib/email/compose-send";
+import { sendCutoff } from "@/lib/email/compose-files";
 import { insurerAddresses } from "@/lib/email/business-reply";
 import { docLabel } from "@/lib/claims/doc-labels";
+import { activeDocuments, supersededDocuments } from "@/lib/claims/active-documents";
 
 const BUCKET = "claim-docs";
 const SIGNED_TTL = 60 * 60; // 1h — agent viewing session
@@ -173,9 +175,9 @@ export default async function ClaimDetailPage({
   // RLS-scoped reads (claim_belongs_to_me): the claimant-uploaded docs, the
   // auto-generated accident-notice form(s), and the agent's notes.
   const [{ data: rows }, { data: formRows }, { data: noteRows }, { data: taskRows }, { data: tpRows }, { data: agentRow }, { data: agentKindRow }] = await Promise.all([
-    supabase
+    activeDocuments(supabase
       .from("claim_documents")
-      .select("id, type, storage_path, mime, uploaded_at")
+      .select("id, type, storage_path, mime, uploaded_at"))
       .eq("claim_id", id)
       .order("uploaded_at", { ascending: true }),
     supabase
@@ -274,6 +276,12 @@ export default async function ClaimDetailPage({
   // route uses — what this page shows is what gets sent.
   // generated_forms holds more than the accident notice: only that kind feeds the form list and hasStoredForm.
   const accidentFormRows = (formRows ?? []).filter((r) => r.kind === FORM_KIND.accidentNotice);
+  // Files a newer upload replaced (migration 019) — only for the files tab's restore list.
+  const { data: replacedRows } = await supersededDocuments(supabase
+    .from("claim_documents")
+    .select("id, type, storage_path, uploaded_at"))
+    .eq("claim_id", id)
+    .order("uploaded_at", { ascending: false });
   const demandFormRows = (formRows ?? []).filter((r) => r.kind === FORM_KIND.demand);
   const checklistState = ((claim as Record<string, unknown>).checklist_state as Record<string, boolean> | null) ?? {};
   const { checklist: checklistItems, submission } = buildSubmission({
@@ -293,6 +301,7 @@ export default async function ClaimDetailPage({
   const allPaths = [...new Set([
     ...(rows ?? []).map((r) => r.storage_path),
     ...(formRows ?? []).map((r) => r.storage_path),
+    ...(replacedRows ?? []).map((r) => r.storage_path),
   ])];
   if (allPaths.length) {
     const svc = createServiceClient();
@@ -450,9 +459,16 @@ export default async function ClaimDetailPage({
       return {
         id: d.id as string,
         label: n > 1 ? `${docLabel(type)} (${i}/${n})` : docLabel(type),
+        uploadedAt: d.uploaded_at as string,
       };
     });
   })();
+  // Files after the insurer last got the whole claim are listed first in the form.
+  const composeSentCutoff = sendCutoff(
+    (timelineEventRows ?? []).filter((e) => e.type === "submission_confirmed").map((e) => String(e.created_at)),
+    claim.submitted_at ?? null,
+  );
+  const composeKnownDocIds = [...(rows ?? []).map((d) => d.id as string), ...(replacedRows ?? []).map((d) => d.id as string)];
   // The insurer the claim was sent to: the client's own on own_policy, the at-fault one otherwise.
   const sentToKey =
     claim.claim_type === "own_policy"
@@ -641,6 +657,8 @@ export default async function ClaimDetailPage({
                   demandAmount={amounts?.demand_amount ?? null}
                   paidSoFar={amounts?.paid_amount ?? null}
                   documents={composeDocuments}
+                  composeSentCutoff={composeSentCutoff}
+                  knownDocIds={composeKnownDocIds}
                   recipients={composeRecipients}
                   insurerAddresses={claimInsurerAddresses}
                   defaultRecipient={composeDefaultRecipient}
@@ -732,6 +750,8 @@ export default async function ClaimDetailPage({
                   demandAmount={amounts?.demand_amount ?? null}
                   paidSoFar={amounts?.paid_amount ?? null}
                   documents={composeDocuments}
+                  composeSentCutoff={composeSentCutoff}
+                  knownDocIds={composeKnownDocIds}
                   recipients={composeRecipients}
                   insurerAddresses={claimInsurerAddresses}
                   defaultRecipient={composeDefaultRecipient}
@@ -890,7 +910,16 @@ export default async function ClaimDetailPage({
               )}
             </>
           }
-          files={<ClaimDocuments claimId={claim.id} docs={docs} closed={claim.status === "closed"} />}
+          files={
+            <ClaimDocuments
+              claimId={claim.id}
+              docs={docs}
+              replaced={(replacedRows ?? []).map((r) => ({
+                id: r.id, type: r.type, uploaded_at: r.uploaded_at, url: urlByPath.get(r.storage_path) ?? null,
+              }))}
+              closed={claim.status === "closed"}
+            />
+          }
         />
       </main>
   );

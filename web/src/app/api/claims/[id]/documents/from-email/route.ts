@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { sniffFileType } from "@/lib/files/sniff";
 import { storeClaimDocument } from "@/lib/claims/store-document";
 import { runEngine } from "@/lib/tasks/runner";
+import { supersedeOthers } from "@/lib/claims/replace";
 import { serverError } from "@/lib/observability/report";
 
 export const runtime = "nodejs";
@@ -74,6 +75,9 @@ export async function POST(
     return serverError("/api/claims/[id]/documents/from-email", doc.error, { claimId: id, step: doc.step });
   }
   await runEngine(id, { type: "doc_uploaded", docType: type });
+  const replaced = await supersedeOthers(svc, {
+    claimId: id, type, newId: doc.id, where: "/api/claims/[id]/documents/from-email",
+  });
 
-  return Response.json({ ok: true, id: doc.id, type });
+  return Response.json({ ok: true, id: doc.id, type, replaced });
 }

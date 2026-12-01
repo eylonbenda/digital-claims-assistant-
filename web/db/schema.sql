@@ -103,7 +103,10 @@ create table claim_documents (
   type doc_type not null,
   storage_path text not null,
   mime text,
-  uploaded_at timestamptz not null default now()
+  uploaded_at timestamptz not null default now(),
+  -- Replaced by a newer upload of a single-file type (migration 019): kept, never shown or sent.
+  superseded_at timestamptz,
+  superseded_by uuid references claim_documents(id) on delete set null
 );
 
 create table generated_forms (

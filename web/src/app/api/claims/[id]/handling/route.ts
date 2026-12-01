@@ -4,6 +4,7 @@ import { applyHandlingPlan } from "@/lib/handling/persist";
 import { planHandlingUpdate } from "@/lib/handling/apply";
 import { serverError } from "@/lib/observability/report";
 import type { ClaimType } from "@/lib/tasks/types";
+import { activeDocuments } from "@/lib/claims/active-documents";
 
 // PATCH /api/claims/[id]/handling
 // Body: { to: HandlingStatus, note?, lawyer?, email_id? } | { close: { reason, note? } }
@@ -41,9 +42,9 @@ export async function PATCH(
   if (!claim) return Response.json({ error: "not found" }, { status: 404 });
 
   const svc = createServiceClient();
-  const { data: docs } = await svc
+  const { data: docs } = await activeDocuments(svc
     .from("claim_documents")
-    .select("type")
+    .select("type"))
     .eq("claim_id", id);
 
   const plan = planHandlingUpdate({
