@@ -199,6 +199,23 @@ describe("POST /api/claims/[id]/submission/send", () => {
     expect(runEngine).toHaveBeenCalledTimes(1);
   });
 
+  it("sends and records the body the clerk edited, under the generated subject", async () => {
+    const edited = "שלום רב,\nנא לטפל בדחיפות — הרכב מושבת.";
+    const res = await post({ recipient: "claims@harel.co.il", insurerKey: "harel", confirmed: true, body: edited });
+    expect(res.status).toBe(200);
+    expect(sendEmail.mock.calls[0][1]).toMatchObject({ subject: SUBMISSION.subject, text: edited });
+    expect(of("claim_emails")[0].payload).toMatchObject({ subject: SUBMISSION.subject, text_body: edited });
+  });
+
+  it("refuses an edited body that is empty or not text, before sending", async () => {
+    for (const body of ["  \n ", 7, null]) {
+      const res = await post({ recipient: "claims@harel.co.il", confirmed: true, body });
+      expect(res.status).toBe(400);
+    }
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
+
   it("leaves the claim unsent and records nothing when the provider refuses the message", async () => {
     sendEmail.mockRejectedValue(new Error("provider down"));
     const res = await post();

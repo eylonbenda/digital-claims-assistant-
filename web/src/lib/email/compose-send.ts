@@ -4,7 +4,7 @@ import { addressOf } from "./classify";
 import { inboundAddress } from "./config";
 import { EMAIL_COPY } from "./copy";
 import type { EmailRow } from "./load";
-import { SEND_ERROR, fromHeader, type SendPlan } from "./send";
+import { MAX_BODY_CHARS, SEND_ERROR, fromHeader, type SendPlan } from "./send";
 
 export type ReplySource = Pick<
   EmailRow,
@@ -49,8 +49,7 @@ export function replySubject(subject: string): string {
   return REPLY_FAMILY.test(s) ? s : `RE: ${s}`;
 }
 
-/** Longest plain-text body accepted, in characters. */
-export const MAX_BODY_CHARS = 20_000;
+export { MAX_BODY_CHARS };
 /** References ids kept: the thread root plus the most recent ones. */
 export const MAX_REFERENCES = 10;
 
