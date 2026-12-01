@@ -3,6 +3,7 @@ import { validRecipient } from "@/lib/submission/confirm";
 import { OUTBOUND_MAX_BYTES, overBudget } from "./budget";
 import { addressOf } from "./classify";
 import { inboundAddress } from "./config";
+import { EMAIL_COPY } from "./copy";
 
 export type SendPlan = {
   from: string;
@@ -34,19 +35,31 @@ export function fromHeader(businessName: string | null, address: string): string
   return name === "OpenTik" ? `OpenTik <${address}>` : `"${name}" <${address}>`;
 }
 
+/** Longest plain-text body accepted, in characters. */
+export const MAX_BODY_CHARS = 20_000;
+
 // Pure planner behind POST /api/claims/[id]/submission/send: who the message is
-// from, who gets it, and what it says — or why it must not go out. The message is
-// the insurer-ready text from composeSubmission(), with nothing added.
+// from, who gets it, and what it says — or why it must not go out. The text is the
+// insurer-ready one from composeSubmission(), unless the clerk edited it: `body` is
+// then sent in its place. The subject is never the clerk's — its trailing short id
+// is what files the insurer's replies on the claim (matchClaim).
 export function planSend(input: {
   business: { name: string | null; claimsMailbox: string | null; inboundAlias: string | null };
   inboundDomain: string;
   recipient: string;
   submission: Submission | null;
+  body?: string;
   sizes: number[];
 }): { error: string } | SendPlan {
   const { business, submission } = input;
   if (!submission) return { error: SEND_ERROR.noSubmission };
   if (!business.inboundAlias) return { error: SEND_ERROR.notEnabled };
+
+  const edited = input.body?.replace(/\r\n?/g, "\n");
+  if (edited !== undefined) {
+    if (!edited.trim()) return { error: EMAIL_COPY.emptyBody };
+    if (edited.length > MAX_BODY_CHARS) return { error: EMAIL_COPY.bodyTooLong };
+  }
 
   const to = validRecipient(input.recipient)?.toLowerCase();
   if (!to) return { error: SEND_ERROR.invalidRecipient };
@@ -68,6 +81,6 @@ export function planSend(input: {
     to,
     cc: mailbox ? [mailbox] : [],
     subject: submission.subject,
-    text: submission.body,
+    text: edited ?? submission.body,
   };
 }

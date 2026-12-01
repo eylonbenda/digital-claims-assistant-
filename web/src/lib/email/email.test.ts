@@ -5,7 +5,8 @@ import { FORWARD_HEADER, addressOf, classifyKind, isAutoReply, isOwnMail, parseA
 import { emailConfig, inboundAddress } from "./config";
 import { FORWARD_SUBJECT_PREFIX, alreadyHasIt, planForward } from "./forward";
 import { extractShortIds, matchAck, matchClaim, type RecentEmail } from "./match";
-import { SEND_ERROR, planSend } from "./send";
+import { EMAIL_COPY } from "./copy";
+import { MAX_BODY_CHARS, SEND_ERROR, planSend } from "./send";
 
 const DOMAIN = "in.example.com";
 
@@ -215,6 +216,17 @@ describe("planSend", () => {
   it("refuses our own address or the business's own mailbox as the insurer", () => {
     expect(planSend({ ...base, recipient: "other-biz@in.example.com" })).toEqual({ error: SEND_ERROR.notInsurer });
     expect(planSend({ ...base, recipient: "claims@garage.co.il" })).toEqual({ error: SEND_ERROR.notInsurer });
+  });
+
+  it("sends the clerk's edited body in place of the generated one, subject untouched", () => {
+    const plan = planSend({ ...base, body: "שלום,\r\nנא לטפל בדחיפות.\r\n" });
+    expect(plan).toMatchObject({ subject: submission.subject, text: "שלום,\nנא לטפל בדחיפות.\n" });
+  });
+
+  it("refuses an edited body that is empty or too long", () => {
+    expect(planSend({ ...base, body: " \n " })).toEqual({ error: EMAIL_COPY.emptyBody });
+    expect(planSend({ ...base, body: "x".repeat(MAX_BODY_CHARS + 1) })).toEqual({ error: EMAIL_COPY.bodyTooLong });
+    expect(planSend({ ...base, body: "x".repeat(MAX_BODY_CHARS) })).toMatchObject({ to: "claims@fnx.co.il" });
   });
 
   it("sends without a copy when no claims mailbox is set", () => {

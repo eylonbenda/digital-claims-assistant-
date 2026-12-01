@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { SUBMISSION_COPY as C } from "@/lib/submission/copy";
 import { validRecipient } from "@/lib/submission/confirm";
 import { EMAIL_COPY as E } from "@/lib/email/copy";
+import { MAX_BODY_CHARS } from "@/lib/email/send";
 
 export type SubmissionView = {
   insurerKey: string | null;
@@ -86,6 +87,15 @@ export default function SubmissionPanel({
   const [confirming, setConfirming] = useState(false); // the direct send's confirm step
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The clerk's own wording for the direct send. null → the generated text, which
+  // keeps following the claim. `base` is the generated text the edit started from:
+  // when the claim changes under an edit (a document added), the edit is kept and
+  // the clerk is told its attachment list may be out of date.
+  const [draft, setDraft] = useState<{ base: string; text: string } | null>(null);
+  const bodyText = draft?.text ?? submission.body;
+  const edited = draft !== null && draft.text !== submission.body;
+  const draftStale = edited && draft.base !== submission.body;
+  const bodyValid = !edited || (!!bodyText.trim() && bodyText.length <= MAX_BODY_CHARS);
 
   const recipientValid = !!validRecipient(recipient);
   const addressOf = (key: string) => insurers.find((i) => i.key === key)?.address ?? null;
@@ -143,6 +153,7 @@ export default function SubmissionPanel({
         recipient: recipient.trim(),
         confirmed: true,
         ...(insurerKey ? { insurerKey } : {}),
+        ...(edited ? { body: bodyText } : {}),
       }),
     }).catch(() => null);
     if (!res?.ok) {
@@ -363,14 +374,43 @@ export default function SubmissionPanel({
                       : submission.attachments.map((a) => a.label).join(" · ")}
                   </dd>
                 </dl>
-                <p className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-lg border border-teal-100 bg-white px-3 py-2 text-sm text-zinc-700">
-                  {submission.body}
-                </p>
+                <div>
+                  <div className="mb-1 flex items-center justify-between gap-3">
+                    <label htmlFor="sub-body" className="text-xs font-medium text-zinc-500">
+                      {E.confirmBody}
+                    </label>
+                    {edited && (
+                      <button
+                        type="button"
+                        onClick={() => setDraft(null)}
+                        disabled={busy}
+                        className="text-xs font-medium text-teal-700 hover:underline"
+                      >
+                        {E.confirmBodyReset}
+                      </button>
+                    )}
+                  </div>
+                  <textarea
+                    id="sub-body"
+                    dir="rtl"
+                    value={bodyText}
+                    onChange={(e) => setDraft({ base: draft?.base ?? submission.body, text: e.target.value })}
+                    disabled={busy}
+                    rows={Math.min(Math.max(bodyText.split("\n").length + 1, 6), 14)}
+                    className="w-full rounded-lg border border-teal-100 bg-white px-3 py-2 text-sm text-zinc-800"
+                  />
+                  {!bodyValid && (
+                    <p className="mt-1 text-xs text-red-700">
+                      {bodyText.trim() ? E.bodyTooLong : E.emptyBody}
+                    </p>
+                  )}
+                  {draftStale && <p className="mt-1 text-xs text-amber-700">{E.confirmBodyStale}</p>}
+                </div>
                 <div className="flex items-center gap-3">
                   <button
                     type="button"
                     onClick={sendDirect}
-                    disabled={busy}
+                    disabled={busy || !bodyValid}
                     className="rounded-lg bg-teal-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-teal-700 disabled:opacity-50"
                   >
                     {busy ? E.sending : incomplete ? C.sendAnyway : E.confirmYes}
