@@ -12,6 +12,8 @@ import TimelineExpand from "./TimelineExpand";
 import UnassignEmail from "./UnassignEmail";
 import { ComposeLauncher, type ComposeDocument } from "./ComposeEmail";
 import { replyRecipient, replySubject } from "@/lib/email/compose-send";
+import { reachedInsurer } from "@/lib/email/business-reply";
+import { addressOf } from "@/lib/email/classify";
 
 type Props = {
   emails: EmailRow[];
@@ -25,6 +27,8 @@ type Props = {
   paidSoFar?: number | null;
   documents: ComposeDocument[];
   recipients: string[];
+  // The addresses known to be the insurer's (insurerAddresses) — narrower than recipients.
+  insurerAddresses: string[];
   defaultRecipient: string | null;
   ccLabel: string | null;
 };
@@ -38,6 +42,8 @@ export default function ClaimTimeline(p: Props) {
   const { items, hiddenCount, pendingCount } = buildTimeline(p.emails, p.events, { now: p.now, claim });
   const outboundRecipients = p.emails.filter((e) => e.direction === "outbound").flatMap((e) => e.to_addrs);
   const ctx = { claimInsurerLabel: p.insurerLabel, outboundRecipients };
+  // The same list the inbound webhook judges a business reply against.
+  const insurerAddresses = new Set(p.insurerAddresses.map((r) => addressOf(r).toLowerCase()).filter(Boolean));
   const canAct = !!p.handlingEffective && !p.claimClosed;
 
   const actions = (e: EmailRow) =>
@@ -124,6 +130,9 @@ export default function ClaimTimeline(p: Props) {
     const unassign = canUnassign(e) ? <UnassignEmail emailId={e.id} /> : null;
 
     if (item.ours) {
+      // Set when this reply carried the completions and moved the claim (inbound webhook).
+      const statusNote =
+        e.handled_as && isHandlingStatus(e.handled_as) ? `${C.handledAs} ${HANDLING_LABEL[e.handled_as]}` : null;
       return (
         <div className="me-10 rounded-2xl rounded-ee-sm border border-brand/20 bg-brand-soft p-3">
           <div className="flex flex-wrap items-baseline justify-between gap-x-3">
@@ -141,7 +150,18 @@ export default function ClaimTimeline(p: Props) {
             </details>
           )}
           <EmailAttachments attachments={e.attachments} body={e.text_body} />
-          {unassign && <div className="mt-3 border-t border-brand/20 pt-3">{unassign}</div>}
+          {/* No known insurer address → nothing to judge against, no warning. */}
+          {insurerAddresses.size > 0 && !reachedInsurer(e, insurerAddresses) && (
+            <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              {C.notToInsurer}
+            </p>
+          )}
+          {(statusNote || unassign) && (
+            <div className="mt-3 space-y-2 border-t border-brand/20 pt-3">
+              {statusNote && <p className="text-xs text-muted">{statusNote}</p>}
+              {unassign}
+            </div>
+          )}
         </div>
       );
     }

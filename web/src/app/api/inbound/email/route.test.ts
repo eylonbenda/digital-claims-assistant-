@@ -8,6 +8,7 @@ const readDeliveryFailure = vi.fn();
 const recordDeliveryFailure = vi.fn();
 const reportError = vi.fn();
 const setForwardStatus = vi.fn();
+const markCompletionsFromBusinessReply = vi.fn();
 const serverError = vi.fn(async (...args: [string, unknown, Record<string, unknown>?]) => {
   void args;
   return Response.json({ error: "server" }, { status: 500 });
@@ -16,6 +17,7 @@ const serverError = vi.fn(async (...args: [string, unknown, Record<string, unkno
 vi.mock("@/lib/email/provider", () => ({ verifyWebhook, readInbound, sendEmail, readDeliveryFailure }));
 vi.mock("@/lib/email/failure", () => ({ recordDeliveryFailure }));
 vi.mock("@/lib/email/ingest", () => ({ ingestInbound }));
+vi.mock("@/lib/email/business-reply-apply", () => ({ markCompletionsFromBusinessReply }));
 vi.mock("@/lib/email/store", () => ({
   supabaseEmailStore: () => ({}), supabaseFailureStore: () => ({}), supabaseForwardStore: () => ({ setForwardStatus }),
 }));
@@ -47,6 +49,8 @@ describe("POST /api/inbound/email", () => {
     for (const fn of [verifyWebhook, readInbound, ingestInbound, serverError, sendEmail, recordDeliveryFailure, reportError]) fn.mockClear();
     sendEmail.mockReset();
     setForwardStatus.mockReset();
+    markCompletionsFromBusinessReply.mockReset();
+    markCompletionsFromBusinessReply.mockResolvedValue("skipped");
     setForwardStatus.mockResolvedValue(undefined);
     sendEmail.mockResolvedValue({ providerId: "fwd-1" });
     readDeliveryFailure.mockReset();
@@ -192,5 +196,43 @@ describe("POST /api/inbound/email", () => {
     expect(serverError).toHaveBeenCalledTimes(2);
     // Ids only in the error context — no addresses, subjects or bodies.
     expect(serverError.mock.calls[0][2]).toEqual({ emailId: "prov-1" });
+  });
+
+  describe("completions sent from the business mailbox", () => {
+    const deliver = async (result: Record<string, unknown>) => {
+      verifyWebhook.mockReturnValue(received);
+      readInbound.mockResolvedValue(inbound);
+      ingestInbound.mockResolvedValue(result);
+      return post();
+    };
+
+    it("a stored business reply on a claim runs the completions check", async () => {
+      const res = await deliver(stored({ kind: "business", claimId: "c1" }));
+      expect(res.status).toBe(200);
+      expect(markCompletionsFromBusinessReply).toHaveBeenCalledTimes(1);
+      expect(markCompletionsFromBusinessReply.mock.calls[0][1]).toEqual({ claimId: "c1", emailId: "e1" });
+    });
+
+    it("an insurer email does not", async () => {
+      await deliver(stored({ kind: "insurer", claimId: "c1" }));
+      expect(markCompletionsFromBusinessReply).not.toHaveBeenCalled();
+    });
+
+    it("a business reply with no claim does not", async () => {
+      await deliver(stored({ kind: "business", claimId: null }));
+      expect(markCompletionsFromBusinessReply).not.toHaveBeenCalled();
+    });
+
+    it("a duplicate delivery does not", async () => {
+      await deliver({ outcome: "duplicate" });
+      expect(markCompletionsFromBusinessReply).not.toHaveBeenCalled();
+    });
+
+    it("a failure there still answers 200", async () => {
+      markCompletionsFromBusinessReply.mockRejectedValue(new Error("db down"));
+      const res = await deliver(stored({ kind: "business", claimId: "c1" }));
+      expect(res.status).toBe(200);
+      expect(reportError).toHaveBeenCalledWith(expect.any(String), expect.any(Error), { claimId: "c1", step: "completions" });
+    });
   });
 });

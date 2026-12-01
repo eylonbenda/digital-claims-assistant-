@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { serverError } from "@/lib/observability/report";
+import { reportError, serverError } from "@/lib/observability/report";
+import { markCompletionsFromBusinessReply } from "@/lib/email/business-reply-apply";
 import { EMAIL_COPY } from "@/lib/email/copy";
 import { canUnassign } from "@/lib/email/pending";
 
@@ -45,6 +46,15 @@ export async function POST(
     .is("claim_id", null);
   if (error) return serverError("/api/emails/[id]/assign", error, { emailId: id, claimId });
   if (!count) return Response.json({ error: "המייל כבר משויך לתיק" }, { status: 409 });
+
+  // A business reply that never matched a claim on arrival (its subject lacked the
+  // short id) gets the same completions check the inbound webhook runs. Best effort:
+  // the message is filed either way.
+  try {
+    await markCompletionsFromBusinessReply(svc, { claimId, emailId: id });
+  } catch (err) {
+    await reportError("/api/emails/[id]/assign", err, { emailId: id, claimId, step: "completions" });
+  }
 
   return Response.json({ ok: true });
 }
