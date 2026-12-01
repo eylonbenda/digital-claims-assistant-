@@ -18,6 +18,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { loadQueue } from "@/lib/outbound/load";
 import type { OutboundQueue as OutboundQueueType } from "@/lib/outbound/queue";
 import { isBusinessReply } from "@/lib/email/pending";
+import { activeDocuments } from "@/lib/claims/active-documents";
 
 // Bound the post-response window `after()` runs in. The ranking call is ~20-50s
 // at a realistic book size; 60s is the ceiling on every Vercel plan, so a very
@@ -115,9 +116,9 @@ export default async function DashboardPage() {
 
   // Newest upload per claim (RLS-scoped) — orders the list by activity and marks a
   // document that arrived after submit.
-  const { data: docRows } = await supabase
+  const { data: docRows } = await activeDocuments(supabase
     .from("claim_documents")
-    .select("claim_id, uploaded_at")
+    .select("claim_id, uploaded_at"))
     .order("uploaded_at", { ascending: false });
   const lastUploadBy = new Map<string, string>();
   for (const d of docRows ?? []) if (!lastUploadBy.has(d.claim_id)) lastUploadBy.set(d.claim_id, d.uploaded_at);

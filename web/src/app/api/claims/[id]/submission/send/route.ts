@@ -18,11 +18,12 @@ const ALREADY_SENT = "התביעה כבר סומנה כנשלחה";
 export const maxDuration = 60;
 
 // POST /api/claims/[id]/submission/send
-// Body: { recipient: string, insurerKey?: string, confirmed: true }
+// Body: { recipient: string, insurerKey?: string, confirmed: true, body?: string }
 // Sends the claim packet to the insurer from the business's system address, with
 // the business's claims mailbox in copy, then marks the claim sent exactly as the
 // manual confirm route does. The message is rebuilt here from the database — the
-// client supplies only the recipient it confirmed.
+// client supplies the recipient it confirmed and, when the clerk edited it, the
+// text. Subject and attachments are never the client's.
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -42,6 +43,12 @@ export async function POST(
   if (!body || typeof body.recipient !== "string" || body.confirmed !== true) {
     return Response.json({ error: "recipient (string) and confirmed: true required" }, { status: 400 });
   }
+  // Absent: the generated text goes out. Present: it must be text — a malformed
+  // edit silently replaced by the generated text would send what the clerk did not write.
+  if ("body" in body && typeof body.body !== "string") {
+    return Response.json({ error: "body must be a string" }, { status: 400 });
+  }
+  const editedBody: string | undefined = body.body;
   const insurerKey = typeof body.insurerKey === "string" && body.insurerKey ? body.insurerKey : undefined;
 
   // RLS-scoped: a claim of another business reads as missing.
@@ -62,7 +69,9 @@ export async function POST(
     claimsMailbox: (me.claims_mailbox as string | null) ?? null,
     inboundAlias: (me.inbound_alias as string | null) ?? null,
   };
-  const planInput = { business, inboundDomain: cfg.inboundDomain, recipient: body.recipient, submission };
+  const planInput = {
+    business, inboundDomain: cfg.inboundDomain, recipient: body.recipient, submission, body: editedBody,
+  };
 
   // Everything that can refuse the send is checked before a single byte is fetched.
   const early = planSend({ ...planInput, sizes: [] });

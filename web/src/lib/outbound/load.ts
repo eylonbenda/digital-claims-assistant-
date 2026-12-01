@@ -10,6 +10,7 @@ import {
   type QueueClaim,
   type QueueTaskRow,
 } from "./queue";
+import { activeDocuments } from "@/lib/claims/active-documents";
 
 const DAY_MS = 86_400_000;
 // Events window: must cover the longest cooldown and the give-up count.
@@ -47,7 +48,7 @@ export async function loadQueue(
       svc.from("tasks")
         .select("id, claim_id, key, title, due_at, status, source")
         .in("claim_id", ids).neq("status", "done"),
-      svc.from("claim_documents").select("claim_id, type, uploaded_at").in("claim_id", ids),
+      activeDocuments(svc.from("claim_documents").select("claim_id, type, uploaded_at")).in("claim_id", ids),
       svc.from("generated_forms").select("claim_id, kind").in("claim_id", ids),
       svc.from("outbound_events")
         .select("claim_id, task_key, kind, created_at")

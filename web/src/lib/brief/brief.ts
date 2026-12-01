@@ -4,6 +4,7 @@ import { formFacts, isRepairPriced } from "@/lib/forms/kinds";
 import { effectiveClaimData, type ClaimSummaryJson } from "@/lib/formfill/effective";
 import { buildFactSheet, type BriefClaimRow, type FactSheet } from "./facts";
 import { rankClaims, fallbackTier, TIER_ORDER, type RankSignal, type Tier } from "./rank";
+import { activeDocuments } from "@/lib/claims/active-documents";
 
 export type BriefItem = {
   claim_id: string; client_name: string | null; client_phone: string | null; access_token: string;
@@ -103,7 +104,7 @@ export async function getOrCreateBrief(
 
     const [{ data: tasks }, { data: docs }, { data: forms }, { data: notes }] = await Promise.all([
       svc.from("tasks").select("claim_id, title, due_at, status").in("claim_id", ids).neq("status", "done"),
-      svc.from("claim_documents").select("claim_id, type, uploaded_at").in("claim_id", ids),
+      activeDocuments(svc.from("claim_documents").select("claim_id, type, uploaded_at")).in("claim_id", ids),
       svc.from("generated_forms").select("claim_id, created_at, kind").in("claim_id", ids),
       svc.from("claim_notes").select("claim_id, created_at").in("claim_id", ids),
     ]);

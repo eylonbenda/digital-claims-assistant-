@@ -48,7 +48,10 @@ const userRead: Read = (table, filters) => {
     docReads.push(filters);
     const ids = filters.find((f) => f[0] === "in")?.[2] as string[] | undefined;
     const claimId = eqOf("claim_id");
-    const rows = docs.filter((d) => claimId === undefined || d.claim_id === claimId);
+    const activeOnly = has(filters, "is", "superseded_at", null);
+    const rows = docs.filter(
+      (d) => (claimId === undefined || d.claim_id === claimId) && (!activeOnly || !d.superseded_at),
+    );
     return { data: ids ? rows.filter((d) => ids.includes(d.id as string)) : rows, error: null };
   }
   if (table === "claim_events") {
@@ -362,6 +365,14 @@ describe("POST /api/claims/[id]/emails/send", () => {
     await post();
     // The fake answers by the filters applied; a doc of c2 would be found without this one.
     expect(docReads[0]).toContainEqual(["eq", "claim_id", "c1"]);
+  });
+
+  it("refuses a superseded document id", async () => {
+    docs[0] = { ...docs[0], superseded_at: "2026-11-30T10:00:00Z" };
+    const res = await post();
+    expect(res.status).toBe(400);
+    expect((await res.json()).error).toBe(EMAIL_COPY.documentNotOnClaim);
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 
   it("answers 409 when the provider replays a send that is already recorded", async () => {

@@ -4,6 +4,7 @@ import { effectiveClaimData, type ClaimSummaryJson } from "@/lib/formfill/effect
 import { formFacts, isRepairPriced, FORM_KIND } from "@/lib/forms/kinds";
 import type { ClaimType } from "@/lib/tasks/types";
 import { composeSubmission, type Submission } from "./compose";
+import { activeDocuments } from "@/lib/claims/active-documents";
 
 // Everything the submission is built from, as the database holds it. The claim page
 // and the send route both go through buildSubmission(), so the packet the clerk
@@ -117,9 +118,9 @@ export async function loadSubmissionSource(
   if (!claim) return null;
 
   const [{ data: docs }, { data: forms }, { data: tps }, { data: agent }] = await Promise.all([
-    supabase
+    activeDocuments(supabase
       .from("claim_documents")
-      .select("type, storage_path, uploaded_at")
+      .select("type, storage_path, uploaded_at"))
       .eq("claim_id", claimId)
       .order("uploaded_at", { ascending: true }),
     supabase

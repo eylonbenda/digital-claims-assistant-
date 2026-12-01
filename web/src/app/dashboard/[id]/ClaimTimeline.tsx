@@ -26,6 +26,10 @@ type Props = {
   demandAmount?: number | null;
   paidSoFar?: number | null;
   documents: ComposeDocument[];
+  // When the insurer last got the whole claim (compose-files.ts sendCutoff), and every
+  // document id the server knows, replaced ones included (to drop a replaced upload).
+  composeSentCutoff: string | null;
+  knownDocIds: string[];
   recipients: string[];
   // The addresses known to be the insurer's (insurerAddresses) — narrower than recipients.
   insurerAddresses: string[];
@@ -57,7 +61,10 @@ export default function ClaimTimeline(p: Props) {
       />
     ) : null;
 
-  const compose = { claimId: p.claimId, documents: p.documents, showCompletions: p.handlingEffective === "docs_requested", ccLabel: p.ccLabel };
+  const compose = {
+    claimId: p.claimId, documents: p.documents, sentCutoff: p.composeSentCutoff, knownDocIds: p.knownDocIds,
+    showCompletions: p.handlingEffective === "docs_requested", ccLabel: p.ccLabel,
+  };
   // Reply to an insurer-side email; only once the claim has gone out.
   const replyButton = (e: EmailRow) =>
     p.handlingEffective ? (

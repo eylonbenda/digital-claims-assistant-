@@ -11,6 +11,7 @@ import {
   type SourceDocType,
 } from "./appraiser-suggestion";
 import { DEMAND_TRACK } from "./inputs";
+import { activeDocuments } from "@/lib/claims/active-documents";
 
 type Figures = { verified: boolean } & Record<string, number | boolean | null>;
 
@@ -57,18 +58,18 @@ export async function recordDocAmounts(
 // Spec: docs/superpowers/specs/2026-11-28-fee-invoice-inside-report-design.md
 async function fileBundledFeeInvoice(svc: SupabaseClient, claimId: string, reportId: string): Promise<void> {
   const step = (s: string) => ({ claimId, step: s });
-  const { data: source, error: srcErr } = await svc
+  const { data: source, error: srcErr } = await activeDocuments(svc
     .from("claim_documents")
-    .select("storage_path, mime")
+    .select("storage_path, mime"))
     .eq("id", reportId)
     .eq("claim_id", claimId)
     .maybeSingle();
   if (srcErr) return void (await reportError("fileBundledFeeInvoice", srcErr, step("source")));
   if (!source) return;
 
-  const { data: existing, error: exErr } = await svc
+  const { data: existing, error: exErr } = await activeDocuments(svc
     .from("claim_documents")
-    .select("id")
+    .select("id"))
     .eq("claim_id", claimId)
     .eq("storage_path", source.storage_path)
     .eq("type", ASSESSOR_FEE_INVOICE)
