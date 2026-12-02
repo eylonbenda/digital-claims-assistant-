@@ -37,6 +37,8 @@ const CLIENT_COPY: Record<string, Partial<FollowupField>> = {
   info_consent: { hint: "הטופס חתום ע\"י הנהג/ת — צילום או סריקה" },
 };
 
+const LICENCE_ONE_SIDE_HINT = "צד אחד מספיק — רישיון זמני / ללא צד אחורי";
+
 // Label for any client-uploadable type: the client copy, else the first checklist
 // label that names it. Also used for the "already on file" summary.
 export function followupLabel(type: string): string {
@@ -71,5 +73,8 @@ export function followupFields(
     .filter((t): t is string => !!t && CLIENT_UPLOAD_DOC_TYPES.has(t));
 
   const types = ["car_photo", ...requested.filter((t) => t !== "car_photo"), "third_party_doc"];
-  return [...new Set(types)].map(field);
+  return [...new Set(types)].map((t) =>
+    // A one-sided licence has no back to photograph — don't ask for one.
+    t === "drivers_license" && flags.licence_one_side ? { ...field(t), hint: LICENCE_ONE_SIDE_HINT } : field(t),
+  );
 }
