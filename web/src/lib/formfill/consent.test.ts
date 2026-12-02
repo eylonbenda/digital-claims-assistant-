@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { PDFDocument } from "pdf-lib";
 import { ASSETS } from "./engine";
-import { consentFields, consentInsurerKey, consentTemplateFor, consentTemplates, fillConsentForm } from "./consent";
+import { consentFields, consentFormReady, consentInsurerKey, consentTemplateFor, consentTemplates, fillConsentForm } from "./consent";
 import type { ClaimData } from "./types";
 
 const INSURED = { first_name: "דנה", last_name: "כהן", id_number: "123456782", street: "הרצל", house_no: "12", city: "חיפה" };
@@ -25,6 +25,17 @@ describe("consentInsurerKey", () => {
   it("has no template for an insurer that is not mapped yet", () => {
     expect(consentTemplateFor({ claimType: "own_policy", policyInsurer: "phoenix" })).toBeNull();
     expect(consentTemplateFor({ claimType: "own_policy", policyInsurer: "migdal" })).toBe(consentTemplates.migdal);
+  });
+});
+
+describe("consentFormReady", () => {
+  const claim = { claimType: "own_policy", policyInsurer: "migdal" };
+  it("needs both a mapped form and data to fill it with", () => {
+    expect(consentFormReady(claim, { form_data: { insured: INSURED } })).toBe(true);
+    // No wizard submission (a claim opened and advanced by hand): the route would 404/409.
+    expect(consentFormReady(claim, null)).toBe(false);
+    expect(consentFormReady(claim, {})).toBe(false);
+    expect(consentFormReady({ ...claim, policyInsurer: "phoenix" }, { form_data: { insured: INSURED } })).toBe(false);
   });
 });
 
