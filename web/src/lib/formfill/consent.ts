@@ -107,7 +107,26 @@ const libra: Template = {
   ],
 };
 
-export const consentTemplates: Partial<Record<string, Template>> = { migdal, aig, harel, shlomo, libra };
+// כלל — "נספח ב' 2 — נוסח הסכמת הנהג". The asset is page 8 of the 2025 claim kit
+// (כלל_ערכת_תביעה_2025.pdf) extracted on its own; the kit's other pages are the
+// accident notice and unrelated appendices.
+const clal: Template = {
+  insurer: "כלל",
+  srcFile: "consent-clal.pdf",
+  fields: [
+    { key: "consent.date", right: 140, y: 682, size: 9 }, // header date
+    { key: "consent.date", right: 488, y: 383, size: 9 },
+    { key: "consent.driver_name", right: 396, y: 383 },
+    { key: "consent.driver_id", right: 306, y: 383 },
+    { key: "vehicle.plate", right: 214, y: 383 },
+    { key: "consent.driver_address", right: 452, y: 308, size: 9 },
+    { key: "driver.license_number", right: 303, y: 308 },
+    { key: "accident.date", right: 502, y: 216 },
+    { key: "consent.signature", right: 226, y: 216 },
+  ],
+};
+
+export const consentTemplates: Partial<Record<string, Template>> = { migdal, aig, harel, shlomo, libra, clal };
 
 const TP_TRACKS = new Set(["third_party_report", "third_party_settlement"]);
 
