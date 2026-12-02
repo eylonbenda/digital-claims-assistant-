@@ -1,6 +1,8 @@
 // How an AI email proposal shows on the email card, and what it pre-fills in the
 // status dialog. Pure. Spec: docs/superpowers/specs/2026-12-02-insurer-email-analysis-design.md
 import { requirementFor } from "@/lib/handling/transitions";
+import { parseAmount } from "@/lib/handling/amounts";
+import { prefillNote } from "./pending";
 import type { HandlingStatus } from "@/lib/handling/types";
 import type { EmailProposal, EvidenceOnClaim } from "./proposal";
 
@@ -28,6 +30,8 @@ export type StripView =
       items: string[];
       payment: number | null;
       reason: string | null;
+      // The body lines the proposal relies on — shown so the clerk can check it.
+      sourceLines: string[];
       needsEvidence: "payment_notice" | "rejection_letter" | null;
     }
   | { kind: "none" }
@@ -48,11 +52,17 @@ export function stripView(p: EmailProposal, evidenceOnClaim: EvidenceOnClaim, em
     items: p.requestedItems,
     payment: p.paymentAmount,
     reason: p.rejectionReason,
+    sourceLines: p.sourceLines,
     needsEvidence,
   };
 }
 
 const norm = (s: string) => s.replace(/\s+/g, " ").trim();
+// Amounts compare by value: "17,500" and "17500" are the same figure.
+const amount = (s: string) => {
+  const r = parseAmount(s);
+  return r.ok ? String(r.value) : norm(s);
+};
 
 /** Did the clerk change the proposal before applying it? */
 export function isEdited(
@@ -62,6 +72,31 @@ export function isEdited(
   return (
     submitted.target !== p.target ||
     norm(submitted.note) !== norm(p.note) ||
-    norm(submitted.paidTotal) !== norm(p.paidTotal)
+    amount(submitted.paidTotal) !== amount(p.paidTotal)
   );
+}
+
+/**
+ * What HandlingDialog opens with. Also the baseline `isEdited` compares against,
+ * so a field the dialog filled on its own (paid so far) never counts as an edit.
+ */
+export function dialogStart(
+  proposal: { target: HandlingStatus; prefill: DialogPrefill } | undefined,
+  initialTarget: HandlingStatus | undefined,
+  emailBody: string | null | undefined,
+  paidSoFar: number | null | undefined,
+): { fromProposal: boolean; note: string; paidAmount: string } {
+  const fromProposal = !!proposal && proposal.target === initialTarget;
+  const note = fromProposal
+    ? proposal!.prefill.note
+    : initialTarget === "docs_requested" && emailBody !== undefined
+      ? prefillNote(emailBody)
+      : "";
+  const paidAmount =
+    fromProposal && proposal!.prefill.paidTotal
+      ? proposal!.prefill.paidTotal
+      : initialTarget === "partial_paid" && paidSoFar
+        ? String(paidSoFar)
+        : "";
+  return { fromProposal, note, paidAmount };
 }

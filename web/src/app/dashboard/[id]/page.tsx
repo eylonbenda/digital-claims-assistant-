@@ -49,9 +49,7 @@ import { loadClaimEmails, loadEmailFeature } from "@/lib/email/load";
 import { isPendingEmail, noteHeadline } from "@/lib/email/pending";
 import {
   EV_EMAIL_ANALYZED,
-  showableProposal,
-  staleEmailIds,
-  type EmailProposal,
+  proposalsForClaim,
   type ProposalEvent,
 } from "@/lib/email/proposal";
 import { insurerEmailAiEnabled, runEmailProposal } from "@/lib/email/propose-run";
@@ -460,18 +458,16 @@ export default async function ClaimDetailPage({
   // left is re-run after the response, never during the render.
   const proposalEvents = (timelineEventRows ?? []).filter((e) => e.type === EV_EMAIL_ANALYZED) as ProposalEvent[];
   const pendingClaim = { handlingEffective, closed: claim.status === "closed" };
-  const emailProposals: Record<string, EmailProposal> = {};
-  for (const e of claimEmails) {
-    const p = showableProposal(proposalEvents, e, pendingClaim);
-    if (p) emailProposals[e.id] = p;
-  }
-  if (insurerEmailAiEnabled()) {
-    const stale = staleEmailIds(proposalEvents, claimEmails, pendingClaim);
-    if (stale.length) {
-      after(() =>
-        Promise.all(stale.map((emailId) => runEmailProposal(createServiceClient(), { claimId: claim.id, emailId }))),
-      );
-    }
+  const { proposals: emailProposals, stale } = proposalsForClaim(
+    proposalEvents,
+    claimEmails,
+    pendingClaim,
+    insurerEmailAiEnabled(),
+  );
+  if (stale.length) {
+    after(() =>
+      Promise.all(stale.map((emailId) => runEmailProposal(createServiceClient(), { claimId: claim.id, emailId }))),
+    );
   }
   const evidenceOnClaim = {
     payment_notice: (rows ?? []).some((r) => r.type === "payment_notice"),

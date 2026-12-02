@@ -12,7 +12,7 @@ import { HANDLING_LABEL } from "@/lib/handling/copy";
 import { formatILS } from "@/lib/handling/amounts";
 import { EMAIL_COPY } from "@/lib/email/copy";
 import { prefillNote } from "@/lib/email/pending";
-import { isEdited, type DialogPrefill } from "@/lib/email/proposal-view";
+import { dialogStart, isEdited, type DialogPrefill } from "@/lib/email/proposal-view";
 
 // The inbound email a status update answers: its attachments are offered as the
 // evidence, its body as the "what was asked" note, and it is marked handled.
@@ -59,27 +59,17 @@ export default function HandlingDialog({
   const fileRef = useRef<HTMLInputElement>(null);
   const [target, setTarget] = useState<HandlingStatus | "close" | "revert" | null>(initialTarget ?? null);
   // Opened from an AI proposal: its fields are the starting point; otherwise the email body.
-  const fromProposal = !!proposal && proposal.target === initialTarget;
-  const [note, setNote] = useState(
-    fromProposal
-      ? proposal!.prefill.note
-      : initialTarget === "docs_requested" && email
-        ? prefillNote(email.body)
-        : "",
-  );
+  // `start` is also the baseline the "edited" flag compares the submit against.
+  const [start] = useState(() => dialogStart(proposal, initialTarget, email ? email.body : undefined, paidSoFar));
+  const fromProposal = start.fromProposal;
+  const [note, setNote] = useState(start.note);
   // Which file backs an evidence-gated status: an attachment of the email, or an upload.
   const [evidence, setEvidence] = useState<string>(email?.attachments[0]?.id ?? UPLOAD);
   const [closeReason, setCloseReason] = useState("for_information");
   const [lawyerName, setLawyerName] = useState("");
   const [lawyerPhone, setLawyerPhone] = useState("");
   const [lawyerEmail, setLawyerEmail] = useState("");
-  const [paidAmount, setPaidAmount] = useState(
-    fromProposal && proposal!.prefill.paidTotal
-      ? proposal!.prefill.paidTotal
-      : initialTarget === "partial_paid" && paidSoFar
-        ? String(paidSoFar)
-        : "",
-  );
+  const [paidAmount, setPaidAmount] = useState(start.paidAmount);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -151,7 +141,7 @@ export default function HandlingDialog({
                     proposal: {
                       email_id: email.id,
                       edited: isEdited(
-                        { ...proposal.prefill, target: proposal.target },
+                        { ...proposal.prefill, target: proposal.target, note: start.note, paidTotal: start.paidAmount },
                         { target: target as HandlingStatus, note, paidTotal: takesPayment ? paidAmount : "" },
                       ),
                     },

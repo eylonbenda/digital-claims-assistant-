@@ -62,7 +62,9 @@ target — אחד מהערכים המותרים שמופיעים בהודעה, �
 
 /** The user message: claim context + the sender's own text. */
 export function buildProposalPrompt(input: ProposalInput): string {
-  const own = requestText(input.body);
+  // A forward's real content (the insurer's message) sits below the forward header,
+  // which requestText cuts as quoted history — keep the whole body.
+  const own = isForwardSubject(input.subject) ? "" : requestText(input.body);
   const text = (own || (input.body ?? "")).slice(0, MAX_EMAIL_CHARS);
   const allowed = input.allowed.filter((s) => PROPOSABLE.includes(s));
   const lines = [

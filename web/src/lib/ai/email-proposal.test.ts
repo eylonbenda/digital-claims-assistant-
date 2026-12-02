@@ -33,6 +33,12 @@ describe("buildProposalPrompt", () => {
     const p = buildProposalPrompt(input({ body: "בברכה,\nמחלקת תביעות" }));
     expect(p).toContain("מחלקת תביעות");
   });
+  it("a forward keeps the insurer's message below the forward header", () => {
+    const body =
+      "ראי למטה\n\nיוסי | מוסך\n\nFrom: claims@insurer-test.example\nSent: Monday\nSubject: תביעה 1234\n\nנא להעביר דוח שמאי.";
+    const p = buildProposalPrompt(input({ subject: "FW: תביעה 1234", body }));
+    expect(p).toContain("נא להעביר דוח שמאי.");
+  });
   it("clips the email text to 6000 characters", () => {
     const p = buildProposalPrompt(input({ body: "Z".repeat(20000) }));
     expect((p.match(/Z/g) ?? []).length).toBeLessThanOrEqual(6000);

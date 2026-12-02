@@ -3,6 +3,7 @@ import {
   EV_EMAIL_ANALYZED,
   amountInBody,
   parseProposal,
+  proposalsForClaim,
   showableProposal,
   staleEmailIds,
   type EmailProposal,
@@ -141,5 +142,18 @@ describe("staleEmailIds", () => {
     const events = [ev("e1", "sent", "docs_requested", "t"), ev("e2", "docs_requested", "paid", "t"), ev("e3", "sent", "none", "t")];
     const emails = [email({ id: "e1" }), email({ id: "e2" }), email({ id: "e3", handled_at: "x" }), email({ id: "e4" })];
     expect(staleEmailIds(events, emails, { handlingEffective: "docs_requested", closed: false })).toEqual(["e1"]);
+  });
+});
+
+describe("proposalsForClaim", () => {
+  const events = [ev("e1", "sent", "paid", "t"), ev("e2", "docs_requested", "paid", "t")];
+  const emails = [email(), email({ id: "e2" })];
+  it("flag on: showable proposals and the stale ids", () => {
+    const r = proposalsForClaim(events, emails, open, true);
+    expect(Object.keys(r.proposals)).toEqual(["e1"]);
+    expect(r.stale).toEqual(["e2"]);
+  });
+  it("flag off is a kill switch: nothing shows, nothing re-runs", () => {
+    expect(proposalsForClaim(events, emails, open, false)).toEqual({ proposals: {}, stale: [] });
   });
 });

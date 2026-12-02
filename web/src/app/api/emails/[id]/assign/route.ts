@@ -12,6 +12,9 @@ import { canUnassign } from "@/lib/email/pending";
 // Files an unmatched inbound message on one of the business's claims. Both ids are
 // probed through the user's client, so RLS decides what this user may touch; the
 // write itself needs the service client (claim_emails has no update policy).
+// The after() email analysis is a model call — same budget as the other AI routes.
+export const maxDuration = 60;
+
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },

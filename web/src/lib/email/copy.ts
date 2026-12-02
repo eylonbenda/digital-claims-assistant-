@@ -29,6 +29,7 @@ export const EMAIL_COPY = {
   // AI proposal on a pending email (spec 2026-12-02-insurer-email-analysis).
   proposalLabel: "הצעה:",
   proposalHint: "הצעה אוטומטית — בדקו לפני האישור",
+  proposalSource: "מתוך המייל:",
   proposalConfirm: "אישור ועדכון",
   proposalNone: "נראה שהמייל לא משנה את מצב התביעה",
   proposalAttachment: "התוכן בקובץ המצורף — פתחו אותו כדי לעדכן",

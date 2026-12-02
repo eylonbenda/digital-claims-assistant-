@@ -69,13 +69,24 @@ export default function EmailActions({
               {view.summary && <p className="mt-1 text-sm text-ink/80" dir="auto">{view.summary}</p>}
               {view.items.length > 0 && (
                 <ul className="mt-1 list-disc ps-5 text-sm text-ink/80">
-                  {view.items.map((i) => (
-                    <li key={i} dir="auto">{i}</li>
+                  {view.items.map((i, n) => (
+                    <li key={n} dir="auto">{i}</li>
                   ))}
                 </ul>
               )}
               {view.payment != null && <p className="mt-1 text-sm text-ink/80">{formatILS(view.payment)}</p>}
               {view.reason && <p className="mt-1 text-sm text-ink/80" dir="auto">{view.reason}</p>}
+              {/* The email's own lines behind the proposal, so the clerk can check it against the mail. */}
+              {view.sourceLines.length > 0 && (
+                <div className="mt-2 border-s-2 border-brand/30 ps-2">
+                  <p className="text-xs text-muted">{C.proposalSource}</p>
+                  {view.sourceLines.map((l, n) => (
+                    <p key={n} className="text-xs italic text-ink/70" dir="auto">
+                      “{l}”
+                    </p>
+                  ))}
+                </div>
+              )}
               {view.needsEvidence && (
                 <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1 text-xs text-amber-800">
                   {C.proposalNeedsEvidence(EVIDENCE_NAME[view.needsEvidence])}

@@ -192,3 +192,10 @@ describe("DELETE /api/emails/[id]/assign", () => {
     expect((await del()).status).toBe(409);
   });
 });
+
+describe("route config", () => {
+  it("gives the after() analysis the same 60s budget as the other AI routes", async () => {
+    const mod = await import("./route");
+    expect(mod.maxDuration).toBe(60);
+  });
+});

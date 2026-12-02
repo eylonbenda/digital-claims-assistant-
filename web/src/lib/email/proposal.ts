@@ -149,3 +149,22 @@ export function staleEmailIds(events: ProposalEvent[], emails: ProposalEmail[], 
     })
     .map((e) => e.id);
 }
+
+/**
+ * What the claim page shows and re-runs. `enabled` is the INSURER_EMAIL_AI flag:
+ * off is a kill switch — stored proposals stop showing too, not just new analyses.
+ */
+export function proposalsForClaim(
+  events: ProposalEvent[],
+  emails: ProposalEmail[],
+  claim: PendingClaim,
+  enabled: boolean,
+): { proposals: Record<string, EmailProposal>; stale: string[] } {
+  if (!enabled) return { proposals: {}, stale: [] };
+  const proposals: Record<string, EmailProposal> = {};
+  for (const e of emails) {
+    const p = showableProposal(events, e, claim);
+    if (p) proposals[e.id] = p;
+  }
+  return { proposals, stale: staleEmailIds(events, emails, claim) };
+}
