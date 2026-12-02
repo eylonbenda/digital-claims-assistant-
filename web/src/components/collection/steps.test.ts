@@ -260,6 +260,14 @@ describe("required documents (pilot 2026-09-27)", () => {
     expect(docsSatisfied({ ...driven, documents: [...licence2(), doc("vehicle_reg")] })).toBe(true);
   });
 
+  it("accepts one licence image once the claimant marks the licence one-sided", () => {
+    const oneSide = [doc("drivers_license"), doc("vehicle_reg")];
+    expect(docsSatisfied({ ...BASE, documents: oneSide })).toBe(false);
+    expect(docsSatisfied({ ...BASE, documents: oneSide, licenceOneSide: true })).toBe(true);
+    // Still needs the one image — the tick is not a deferral.
+    expect(docsSatisfied({ ...BASE, documents: [doc("vehicle_reg")], licenceOneSide: true })).toBe(false);
+  });
+
   it("the documents step in the registry uses that rule", () => {
     const step = STEPS.find((s) => s.key === "documents")!;
     expect(step.isComplete(BASE)).toBe(false);

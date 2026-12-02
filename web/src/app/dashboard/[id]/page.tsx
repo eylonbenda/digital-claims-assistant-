@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { chaseableLabels, readinessCount } from "@/lib/claims/checklist";
+import { chaseableLabels, licenceOneSide, readinessCount } from "@/lib/claims/checklist";
 import { classifyFromClaimData } from "@/lib/claims/classify";
 import {
   needsAnalysis,
@@ -22,6 +22,7 @@ import DemandFormPanel from "./DemandFormPanel";
 import { demandAddressee } from "@/lib/demand/inputs";
 import { INSURER_DIRECTORY, claimsAddress } from "@/lib/submission/directory";
 import ChecklistPanel from "./ChecklistPanel";
+import { consentTemplateFor } from "@/lib/formfill/consent";
 import AgentDocUpload from "./AgentDocUpload";
 import DocDropZone from "./DocDropZone";
 import AmountsCard from "./AmountsCard";
@@ -285,6 +286,12 @@ export default async function ClaimDetailPage({
     .order("uploaded_at", { ascending: false });
   const demandFormRows = (formRows ?? []).filter((r) => r.kind === FORM_KIND.demand);
   const checklistState = ((claim as Record<string, unknown>).checklist_state as Record<string, boolean> | null) ?? {};
+  const oneSidedLicence = licenceOneSide(claim.summary_json, checklistState);
+  const consentFormAvailable = !!consentTemplateFor({
+    claimType: claim.claim_type,
+    policyInsurer: claim.policy_insurer,
+    tpInsurer: tpRows?.[0]?.insurer ?? null,
+  });
   const { checklist: checklistItems, submission } = buildSubmission({
     claim: claim as unknown as SubmissionSource["claim"],
     docs: (rows ?? []).map((r) => ({ type: r.type as string, storage_path: r.storage_path })),
@@ -703,6 +710,8 @@ export default async function ClaimDetailPage({
                 initialItems={checklistItems}
                 docUrls={docUrlByType}
                 docCounts={docCountByType}
+                licenceOneSide={oneSidedLicence}
+                consentFormAvailable={consentFormAvailable}
                 view="core"
               />
 
@@ -712,6 +721,8 @@ export default async function ClaimDetailPage({
                 initialItems={checklistItems}
                 docUrls={docUrlByType}
                 docCounts={docCountByType}
+                licenceOneSide={oneSidedLicence}
+                consentFormAvailable={consentFormAvailable}
                 view="rest"
               />
 

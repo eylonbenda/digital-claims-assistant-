@@ -1,5 +1,5 @@
 import { createServiceClient } from "@/lib/supabase/service";
-import { computeChecklist, satisfiedDocTypes } from "@/lib/claims/checklist";
+import { claimFlags, computeChecklist, satisfiedDocTypes } from "@/lib/claims/checklist";
 import { TP_INSURER_UNKNOWN } from "@/lib/collection/claim-state";
 import { formFacts, isRepairPriced } from "@/lib/forms/kinds";
 import { effectiveClaimData, type ClaimSummaryJson } from "@/lib/formfill/effective";
@@ -56,24 +56,20 @@ export async function runEngine(
       isRepairPriced(effectiveClaimData(claim.summary_json as ClaimSummaryJson)),
     );
     const hasForm = facts.hasAccidentNotice;
+    const flags = claimFlags(claim);
     const checklist = computeChecklist(
       claim.claim_type,
       new Set([
         ...satisfiedDocTypes(
           (docs ?? []).map((d) => ({ type: d.type as string })),
           claim.created_at as string,
+          flags.licence_one_side,
         ),
         ...facts.generatedDocTypes,
       ]),
       hasForm,
       (claim.checklist_state as Record<string, boolean> | null) ?? {},
-      {
-        theft: !!claim.theft,
-        lien: !!claim.lien,
-        business_use: !!claim.business_use,
-        policy_activated: !!claim.policy_activated,
-        garage_network_rider: !!claim.garage_network_rider,
-      },
+      flags,
       undefined,
       claim.created_at as string,
     );

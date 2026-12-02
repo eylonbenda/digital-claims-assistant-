@@ -1,5 +1,5 @@
 import { createServiceClient } from "@/lib/supabase/service";
-import { satisfiedDocTypes } from "@/lib/claims/checklist";
+import { claimFlags, satisfiedDocTypes } from "@/lib/claims/checklist";
 import { formFacts, isRepairPriced } from "@/lib/forms/kinds";
 import { effectiveClaimData, type ClaimSummaryJson } from "@/lib/formfill/effective";
 import { buildFactSheet, type BriefClaimRow, type FactSheet } from "./facts";
@@ -145,10 +145,7 @@ export async function getOrCreateBrief(
         urgent: !!c.urgent, created_at: c.created_at, submitted_at: c.submitted_at,
         checklist_state: (c.checklist_state as Record<string, boolean> | null) ?? {},
         analysis_summary: summary,
-        flags: {
-          theft: !!c.theft, lien: !!c.lien, business_use: !!c.business_use,
-          policy_activated: !!c.policy_activated, garage_network_rider: !!c.garage_network_rider,
-        },
+        flags: claimFlags(c),
       };
       return buildFactSheet(
         {
@@ -158,6 +155,7 @@ export async function getOrCreateBrief(
             ...satisfiedDocTypes(
               claimDocs.map((d) => ({ type: d.type as string })),
               c.created_at as string,
+              row.flags.licence_one_side,
             ),
             ...facts.generatedDocTypes,
           ]),

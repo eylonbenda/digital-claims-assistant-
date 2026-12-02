@@ -495,7 +495,13 @@ export default function CollectionWizard({
       {active.key === "damage" && <DamageStep s={s} set={set} />}
       {active.key === "description" && <DescriptionStep s={s} set={set} />}
       {active.key === "documents" && (
-        <DocumentsStep s={s} onPick={onPickDocs} onRemove={removeDoc} onDefer={setDeferred} />
+        <DocumentsStep
+          s={s}
+          onPick={onPickDocs}
+          onRemove={removeDoc}
+          onDefer={setDeferred}
+          onLicenceOneSide={(next) => setS((p) => ({ ...p, licenceOneSide: next }))}
+        />
       )}
       {active.key === "summary" && (
         <SummaryStep s={s} set={set} goTo={goTo} docDone={docDone} submitError={submitError} />
