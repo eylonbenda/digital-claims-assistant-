@@ -36,7 +36,16 @@ describe("consentFields", () => {
       driver_name: "דנה כהן",
       driver_id: "123456782",
       driver_address: "הרצל 12, חיפה",
+      signature: "",
     });
+  });
+
+  it("signs with the policyholder's name only when they drove and signed the wizard declaration", () => {
+    const signed = { data_consent: true, signatory_name: "דנה כהן" };
+    expect(consentFields({ insured: INSURED, declarations: signed }, "2026-12-02").signature).toBe("דנה כהן");
+    expect(consentFields({ insured: INSURED, declarations: { data_consent: false } }, "2026-12-02").signature).toBe("");
+    const other: ClaimData = { insured: INSURED, declarations: signed, driver: { first_name: "יואב", last_name: "לוי", id_number: "987654321" } };
+    expect(consentFields(other, "2026-12-02").signature).toBe("");
   });
 
   it("fills another driver without borrowing the policyholder's address", () => {
@@ -60,6 +69,7 @@ describe("fillConsentForm", () => {
       vehicle: { plate: "12-345-67" },
       driver: { first_name: "דנה", last_name: "כהן", id_number: "123456782", license_number: "7654321" },
       accident: { date: "2026-11-29" },
+      declarations: { data_consent: true, signatory_name: "דנה כהן" },
     };
     for (const [key, template] of Object.entries(consentTemplates)) {
       const pdf = await fillConsentForm(template!, data, "2026-12-02");

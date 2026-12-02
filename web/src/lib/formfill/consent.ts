@@ -6,8 +6,10 @@
 // Only the DRIVER's consent is filled: that is the section the licence case needs.
 // The vehicle-owner section and the bank details stay blank — the registered owner is
 // not necessarily the policyholder, and the bank block is for theft / total loss only.
-// The signature box is never drawn: a typed name is not a signature on a consent to
-// release government records. The form is produced ready to SIGN, not signed.
+// Signature: the driver's typed name, the same convention as the accident notice's
+// declaration — but only when the driver IS the policyholder who signed that
+// declaration in the wizard. Another driver never touched the wizard, so their form
+// comes out ready to sign by hand (see consentFields).
 import { fillForm, type Template } from "./engine";
 import type { ClaimData } from "./types";
 import { INSURERS } from "@/lib/collection/claim-state";
@@ -27,6 +29,7 @@ const migdal: Template = {
     { key: "consent.date", right: 537, y: 459, size: 9 },
     { key: "consent.driver_name", right: 402, y: 459 },
     { key: "consent.driver_id", right: 265, y: 459 },
+    { key: "consent.signature", right: 132, y: 459 },
   ],
 };
 
@@ -48,10 +51,12 @@ const aig: Template = {
     { key: "consent.driver_address", right: 347, y: 548, size: 9 },
     { key: "driver.license_number", right: 474, y: 518 },
     { key: "accident.date", right: 293, y: 518 },
+    { key: "consent.signature", right: 511, y: 457 },
   ],
 };
 
-// הראל — "הסכמה למסירת מידע על נהג" (dotted lines; name and signature share a line).
+// הראל — "הסכמה למסירת מידע על נהג" (dotted lines). Name and signature share one
+// line: the name sits by the label, the signature further along the same line.
 const harel: Template = {
   insurer: "הראל",
   srcFile: "consent-harel.pdf",
@@ -63,6 +68,7 @@ const harel: Template = {
     { key: "driver.license_number", right: 221, y: 420 },
     { key: "consent.date", right: 532, y: 384, size: 9 },
     { key: "consent.driver_name", right: 232, y: 384 },
+    { key: "consent.signature", right: 120, y: 384 },
   ],
 };
 
@@ -79,6 +85,7 @@ const shlomo: Template = {
     { key: "consent.driver_address", right: 522, y: 341, size: 9 },
     { key: "driver.license_number", right: 364, y: 341 },
     { key: "accident.date", right: 244, y: 341, size: 9 },
+    { key: "consent.signature", right: 150, y: 341 },
   ],
 };
 
@@ -96,6 +103,7 @@ const libra: Template = {
     { key: "consent.driver_address", right: 221, y: 367, size: 9 },
     { key: "driver.license_number", right: 425, y: 310 },
     { key: "consent.date", right: 308, y: 310, size: 9 },
+    { key: "consent.signature", right: 221, y: 310 },
   ],
 };
 
@@ -130,6 +138,8 @@ const fullName = (p: Person | undefined) =>
 // The consent block, derived from the claim. The driver is whoever drove; with no
 // driver on record (a parked car) it is the policyholder, whose licence the wizard
 // asked for. The address is only known for the policyholder.
+// `signature` is the policyholder's name when they are the driver and signed the
+// wizard's declaration; empty otherwise, leaving the box for a hand signature.
 export function consentFields(data: ClaimData, todayIso: string) {
   const insured = data.insured;
   const driverName = fullName(data.driver);
@@ -149,6 +159,7 @@ export function consentFields(data: ClaimData, todayIso: string) {
     driver_name: fullName(who),
     driver_id: who?.id_number ?? "",
     driver_address: data.driver?.address_line?.trim() || (insuredDrove ? insuredAddress : ""),
+    signature: insuredDrove && data.declarations?.data_consent ? fullName(insured) : "",
   };
 }
 
