@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import { PDFDocument } from "pdf-lib";
+import { ASSETS } from "./engine";
 import { consentFields, consentInsurerKey, consentTemplateFor, consentTemplates, fillConsentForm } from "./consent";
 import type { ClaimData } from "./types";
 
@@ -21,7 +23,7 @@ describe("consentInsurerKey", () => {
   });
 
   it("has no template for an insurer that is not mapped yet", () => {
-    expect(consentTemplateFor({ claimType: "own_policy", policyInsurer: "harel" })).toBeNull();
+    expect(consentTemplateFor({ claimType: "own_policy", policyInsurer: "phoenix" })).toBeNull();
     expect(consentTemplateFor({ claimType: "own_policy", policyInsurer: "migdal" })).toBe(consentTemplates.migdal);
   });
 });
@@ -52,11 +54,17 @@ describe("consentFields", () => {
 });
 
 describe("fillConsentForm", () => {
-  it("produces a one-page PDF for every mapped insurer", async () => {
-    const data: ClaimData = { insured: INSURED, vehicle: { plate: "12-345-67" } };
+  it("fills every mapped insurer's form without changing its page count", async () => {
+    const data: ClaimData = {
+      insured: INSURED,
+      vehicle: { plate: "12-345-67" },
+      driver: { first_name: "דנה", last_name: "כהן", id_number: "123456782", license_number: "7654321" },
+      accident: { date: "2026-11-29" },
+    };
     for (const [key, template] of Object.entries(consentTemplates)) {
       const pdf = await fillConsentForm(template!, data, "2026-12-02");
-      expect((await PDFDocument.load(pdf)).getPageCount(), key).toBe(1);
+      const blank = await PDFDocument.load(readFileSync(path.join(ASSETS, template!.srcFile)));
+      expect((await PDFDocument.load(pdf)).getPageCount(), key).toBe(blank.getPageCount());
       // Render check: CONSENT_OUT_DIR=<dir> npx vitest run consent — then view the PDF.
       if (process.env.CONSENT_OUT_DIR) writeFileSync(`${process.env.CONSENT_OUT_DIR}/consent-${key}.pdf`, pdf);
     }

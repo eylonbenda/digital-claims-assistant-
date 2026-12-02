@@ -32,7 +32,74 @@ const migdal: Template = {
 
 // Insurer key (as in formfill/templates) → consent template. An insurer missing here
 // simply has no pre-filled form: the office sends the blank one by hand, as before.
-export const consentTemplates: Partial<Record<string, Template>> = { migdal };
+// The single-purpose driver forms below also ask for the licence number and the
+// accident date; both come straight from ClaimData when the claim has them.
+
+// AIG — "טופס הסכמת נהג" (rounded input boxes).
+const aig: Template = {
+  insurer: "AIG",
+  srcFile: "consent-aig.pdf",
+  fields: [
+    { key: "consent.date", right: 113, y: 733, size: 9 }, // header date
+    { key: "consent.date", right: 511, y: 578, size: 9 },
+    { key: "consent.driver_name", right: 383, y: 578 },
+    { key: "consent.driver_id", right: 240, y: 578 },
+    { key: "vehicle.plate", right: 511, y: 548 },
+    { key: "consent.driver_address", right: 347, y: 548, size: 9 },
+    { key: "driver.license_number", right: 474, y: 518 },
+    { key: "accident.date", right: 293, y: 518 },
+  ],
+};
+
+// הראל — "הסכמה למסירת מידע על נהג" (dotted lines; name and signature share a line).
+const harel: Template = {
+  insurer: "הראל",
+  srcFile: "consent-harel.pdf",
+  fields: [
+    { key: "consent.date", right: 136, y: 728, size: 9 }, // header date
+    { key: "consent.driver_id", right: 492, y: 458 },
+    { key: "vehicle.plate", right: 254, y: 458 },
+    { key: "consent.driver_address", right: 506, y: 420, size: 9 },
+    { key: "driver.license_number", right: 221, y: 420 },
+    { key: "consent.date", right: 532, y: 384, size: 9 },
+    { key: "consent.driver_name", right: 232, y: 384 },
+  ],
+};
+
+// שלמה — "נספח ד' — נוסח הסכמת הנהג" (underscore blanks, labels beneath).
+const shlomo: Template = {
+  insurer: "שלמה",
+  srcFile: "consent-shlomo.pdf",
+  fields: [
+    { key: "consent.date", right: 123, y: 744, size: 9 }, // header date
+    { key: "consent.date", right: 521, y: 419, size: 9 },
+    { key: "consent.driver_name", right: 424, y: 419 },
+    { key: "consent.driver_id", right: 293, y: 419 },
+    { key: "vehicle.plate", right: 163, y: 419 },
+    { key: "consent.driver_address", right: 522, y: 341, size: 9 },
+    { key: "driver.license_number", right: 364, y: 341 },
+    { key: "accident.date", right: 244, y: 341, size: 9 },
+  ],
+};
+
+// ליברה — "הסכמת בעל רכב/נהג" (two tables; only the driver table is filled). Page 2
+// is the bank-details sheet, left untouched.
+const libra: Template = {
+  insurer: "ליברה",
+  srcFile: "consent-libra.pdf",
+  fields: [
+    // Tight 12pt rows: size 9 keeps the text clear of the row above.
+    { key: "vehicle.plate", right: 287, y: 672, size: 9 },
+    { key: "insured.full_name", right: 287, y: 658, size: 9 },
+    { key: "consent.driver_name", right: 425, y: 367 },
+    { key: "consent.driver_id", right: 308, y: 367 },
+    { key: "consent.driver_address", right: 221, y: 367, size: 9 },
+    { key: "driver.license_number", right: 425, y: 310 },
+    { key: "consent.date", right: 308, y: 310, size: 9 },
+  ],
+};
+
+export const consentTemplates: Partial<Record<string, Template>> = { migdal, aig, harel, shlomo, libra };
 
 const TP_TRACKS = new Set(["third_party_report", "third_party_settlement"]);
 
