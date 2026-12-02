@@ -4,6 +4,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { claimFlags, satisfiedDocTypes } from "@/lib/claims/checklist";
 import { consentTemplateFor } from "@/lib/formfill/consent";
 import { followupFields } from "@/lib/collection/followup-fields";
+import { activeDocuments } from "@/lib/claims/active-documents";
 
 // The claim was submitted, but the client can still add documents until it's closed.
 const SUBMITTED_STATUSES = new Set([
@@ -66,9 +67,9 @@ export default async function CollectPage({
 
   if (SUBMITTED_STATUSES.has(claim.status)) {
     // Already submitted — let the client add documents they didn't include the first time.
-    const { data: existing } = await svc
+    const { data: existing } = await activeDocuments(svc
       .from("claim_documents")
-      .select("type")
+      .select("type"))
       .eq("claim_id", claim.id);
     const existingCounts: Record<string, number> = {};
     for (const d of existing ?? []) {

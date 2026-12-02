@@ -84,6 +84,35 @@ describe("planConfirm", () => {
     expect("error" in r).toBe(true);
   });
 
+  test("outside the app: sent with no recipient, flagged and noted", () => {
+    const r = planConfirm({ ...base, recipient: "", subject: "", outsideApp: true });
+    if ("error" in r) throw new Error(r.error);
+    expect(r.milestone).toBe("submitted_to_tp_insurer");
+    expect(r.update.handling_status).toBe("sent");
+    expect(r.update.at_fault_insurer).toBe("phoenix");
+    expect(r.event.payload).toEqual({
+      outsideApp: true,
+      note: "טופל מחוץ למערכת",
+      insurerKey: "phoenix",
+    });
+  });
+
+  test("outside the app: a typed recipient is not recorded", () => {
+    const r = planConfirm({ ...base, outsideApp: true });
+    if ("error" in r) throw new Error(r.error);
+    expect(r.event.payload).not.toHaveProperty("recipient");
+    expect(r.event.payload).not.toHaveProperty("subject");
+  });
+
+  test("outside the app: still refused when unclassified or already sent", () => {
+    expect("error" in planConfirm({
+      ...base, outsideApp: true, current: { ...base.current, claim_type: "unknown" },
+    })).toBe(true);
+    expect("error" in planConfirm({
+      ...base, outsideApp: true, current: { ...base.current, handling_status: "sent" },
+    })).toBe(true);
+  });
+
   test("bad recipient refused", () => {
     const r = planConfirm({ ...base, recipient: "nope" });
     expect("error" in r).toBe(true);

@@ -28,9 +28,13 @@ vi.mock("@/lib/supabase/service", () => ({
     },
   }),
 }));
+const reportError = vi.fn();
+const markCompletionsFromBusinessReply = vi.fn();
 vi.mock("@/lib/observability/report", () => ({
   serverError: async () => Response.json({ error: "server" }, { status: 500 }),
+  reportError,
 }));
+vi.mock("@/lib/email/business-reply-apply", () => ({ markCompletionsFromBusinessReply }));
 
 async function post(body: unknown = { claim_id: "c1" }) {
   const { POST } = await import("./route");
@@ -42,6 +46,9 @@ async function post(body: unknown = { claim_id: "c1" }) {
 
 describe("POST /api/emails/[id]/assign", () => {
   beforeEach(() => {
+    markCompletionsFromBusinessReply.mockReset();
+    markCompletionsFromBusinessReply.mockResolvedValue("skipped");
+    reportError.mockClear();
     user = { id: "u1" };
     visible = { claim_emails: { id: "e1", claim_id: null }, claims: { id: "c1" } };
     writeResult = { error: null, count: 1 };
@@ -85,6 +92,22 @@ describe("POST /api/emails/[id]/assign", () => {
   it("answers 409 when another request filed it first", async () => {
     writeResult = { error: null, count: 0 };
     expect((await post()).status).toBe(409);
+    expect(markCompletionsFromBusinessReply).not.toHaveBeenCalled();
+  });
+
+  it("runs the completions check on the message it filed", async () => {
+    markCompletionsFromBusinessReply.mockReset();
+    markCompletionsFromBusinessReply.mockResolvedValue("skipped");
+    expect((await post()).status).toBe(200);
+    expect(markCompletionsFromBusinessReply).toHaveBeenCalledTimes(1);
+    expect(markCompletionsFromBusinessReply.mock.calls[0][1]).toEqual({ claimId: "c1", emailId: "e1" });
+  });
+
+  it("a failed completions check still files the message", async () => {
+    markCompletionsFromBusinessReply.mockReset();
+    markCompletionsFromBusinessReply.mockRejectedValue(new Error("db down"));
+    expect((await post()).status).toBe(200);
+    expect(reportError).toHaveBeenCalledWith(expect.any(String), expect.any(Error), { emailId: "e1", claimId: "c1", step: "completions" });
   });
 });
 

@@ -7,6 +7,7 @@ import { reportError, serverError } from "@/lib/observability/report";
 import { detectDocType } from "@/lib/ai/classify-document";
 import { AGENT_DOC_TYPES } from "@/lib/claims/agent-doc-types";
 import { recordDocAmounts, wantsDocAmounts } from "@/lib/demand/suggest-on-file";
+import { supersedeOthers } from "@/lib/claims/replace";
 
 export const runtime = "nodejs";
 // Auto-filing waits on the classifier (bounded at 20s) before the row is written; an
@@ -88,6 +89,12 @@ export async function POST(
   // Reactive task engine: auto-complete chase tasks this doc satisfies.
   await runEngine(id, { type: "doc_uploaded", docType: type });
 
+  // A newer file of a single-file type (an updated vehicle licence) replaces the old
+  // one: kept and restorable, never shown or sent. Never fails the upload.
+  const replaced = await supersedeOthers(svc, {
+    claimId: id, type, newId: doc.id, where: "/api/claims/[id]/documents",
+  });
+
   // Offered to the clerk as a suggestion; never written to the damages from here.
   if (wantsDocAmounts(type, claim.claim_type)) {
     await recordDocAmounts(svc, id, doc.id, type, bytes, kind);
@@ -104,7 +111,7 @@ export async function POST(
   }
 
   return Response.json({
-    ok: true, id: doc.id, type, path,
+    ok: true, id: doc.id, type, path, replaced,
     ...(verdict ? { detected: verdict.detected } : {}),
   });
 }

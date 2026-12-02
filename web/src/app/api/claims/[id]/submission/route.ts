@@ -7,6 +7,8 @@ import type { ClaimType } from "@/lib/tasks/types";
 
 // POST /api/claims/[id]/submission
 // Body: { recipient: string, subject: string, insurerKey?: string }
+//    or { outsideApp: true, insurerKey?: string } — the claim reached the insurer
+//    some other way; marks it sent with no recipient.
 // Confirms the prepare-and-confirm submission: the agent sent the email from
 // their own mailbox; this records it, marks the claim sent, and ticks the
 // track's sent-milestone so the follow-up task spawns.
@@ -23,7 +25,8 @@ export async function POST(
   if (!user) return Response.json({ error: "unauthorized" }, { status: 401 });
 
   const body = await request.json().catch(() => null);
-  if (!body || typeof body.recipient !== "string" || typeof body.subject !== "string") {
+  const outsideApp = body?.outsideApp === true;
+  if (!body || (!outsideApp && (typeof body.recipient !== "string" || typeof body.subject !== "string"))) {
     return Response.json(
       { error: "recipient (string) and subject (string) required" },
       { status: 400 },
@@ -38,8 +41,9 @@ export async function POST(
   if (!claim) return Response.json({ error: "not found" }, { status: 404 });
 
   const plan = planConfirm({
-    recipient: body.recipient,
-    subject: body.subject,
+    recipient: outsideApp ? "" : body.recipient,
+    subject: outsideApp ? "" : body.subject,
+    outsideApp,
     insurerKey: typeof body.insurerKey === "string" ? body.insurerKey : undefined,
     current: {
       claim_type: claim.claim_type as ClaimType,

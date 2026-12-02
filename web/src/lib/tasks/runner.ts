@@ -11,6 +11,7 @@ import {
   type EngineEvent,
   type TaskRow,
 } from "./types";
+import { activeDocuments } from "@/lib/claims/active-documents";
 
 // Fetch → advanceTasks (pure) → apply. Called inline from mutation routes.
 // Best-effort by contract: a task-engine failure must never fail the mutation
@@ -36,7 +37,7 @@ export async function runEngine(
         )
         .eq("id", claimId)
         .single(),
-      svc.from("claim_documents").select("type").eq("claim_id", claimId),
+      activeDocuments(svc.from("claim_documents").select("type")).eq("claim_id", claimId),
       svc
         .from("generated_forms")
         .select("kind")

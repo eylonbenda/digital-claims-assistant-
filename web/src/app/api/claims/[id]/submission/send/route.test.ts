@@ -61,7 +61,22 @@ vi.mock("@/lib/supabase/service", () => ({
 }));
 vi.mock("@/lib/submission/build", () => ({
   loadSubmissionSource: async () => source,
-  buildSubmission: (src: { submission: unknown }) => ({ checklist: [], submission: src.submission }),
+  // Applies the selection the way composeSubmission does: drop excluded, append extras.
+  buildSubmission: (
+    src: { submission: { attachments: { label: string; storagePath: string }[] } | null },
+    selection?: { exclude: string[]; extras: { label: string; storagePath: string }[] },
+  ) => ({
+    checklist: [],
+    submission: src.submission && selection
+      ? {
+          ...src.submission,
+          attachments: [
+            ...src.submission.attachments.filter((a) => !selection.exclude.includes(a.storagePath)),
+            ...selection.extras,
+          ],
+        }
+      : src.submission,
+  }),
 }));
 vi.mock("@/lib/email/provider", () => ({ sendEmail }));
 vi.mock("@/lib/tasks/runner", () => ({ runEngine }));
@@ -91,6 +106,10 @@ describe("POST /api/claims/[id]/submission/send", () => {
       handlingStatus: null,
       status: "submitted",
       submission: SUBMISSION,
+      docs: [
+        { id: "d1", type: "drivers_license", storage_path: "docs/c1/abc.jpg" },
+        { id: "d2", type: "other", storage_path: "docs/c1/letter.pdf" },
+      ],
     };
     calls = [];
     updateCount = 1;
@@ -197,6 +216,53 @@ describe("POST /api/claims/[id]/submission/send", () => {
     });
     expect(of("claim_events")[0].payload).toMatchObject({ claim_id: "c1", type: "submission_confirmed" });
     expect(runEngine).toHaveBeenCalledTimes(1);
+  });
+
+  it("sends and records the body the clerk edited, under the generated subject", async () => {
+    const edited = "שלום רב,\nנא לטפל בדחיפות — הרכב מושבת.";
+    const res = await post({ recipient: "claims@harel.co.il", insurerKey: "harel", confirmed: true, body: edited });
+    expect(res.status).toBe(200);
+    expect(sendEmail.mock.calls[0][1]).toMatchObject({ subject: SUBMISSION.subject, text: edited });
+    expect(of("claim_emails")[0].payload).toMatchObject({ subject: SUBMISSION.subject, text_body: edited });
+  });
+
+  it("refuses an edited body that is empty or not text, before sending", async () => {
+    for (const body of ["  \n ", 7, null]) {
+      const res = await post({ recipient: "claims@harel.co.il", confirmed: true, body });
+      expect(res.status).toBe(400);
+    }
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
+  });
+
+  it("leaves out an unticked file and adds a ticked one from the claim", async () => {
+    const res = await post({
+      recipient: "claims@harel.co.il", confirmed: true,
+      exclude: ["docs/c1/abc.jpg"], extraDocumentIds: ["d2"],
+    });
+    expect(res.status).toBe(200);
+    const sent = sendEmail.mock.calls[0][1];
+    expect(sent.attachments).toHaveLength(2);
+    expect(sent.attachments[0].filename).toBe("טופס הודעה על תאונה.pdf");
+    expect(sent.attachments[1].filename).toMatch(/\.pdf$/);
+    expect(sent.attachments.map((a: { filename: string }) => a.filename).join()).not.toContain("רישיון נהיגה");
+  });
+
+  it("adds nothing for an extra that is already in the default packet", async () => {
+    const res = await post({ recipient: "claims@harel.co.il", confirmed: true, extraDocumentIds: ["d1"] });
+    expect(res.status).toBe(200);
+    expect(sendEmail.mock.calls[0][1].attachments).toHaveLength(2);
+  });
+
+  it("refuses a file list that no longer matches the claim, before sending", async () => {
+    const stale = await post({ recipient: "claims@harel.co.il", confirmed: true, exclude: ["docs/c1/gone.jpg"] });
+    expect(stale.status).toBe(409);
+    const foreign = await post({ recipient: "claims@harel.co.il", confirmed: true, extraDocumentIds: ["other-claim-doc"] });
+    expect(foreign.status).toBe(400);
+    const malformed = await post({ recipient: "claims@harel.co.il", confirmed: true, exclude: "docs/c1/abc.jpg" });
+    expect(malformed.status).toBe(400);
+    expect(sendEmail).not.toHaveBeenCalled();
+    expect(calls).toEqual([]);
   });
 
   it("leaves the claim unsent and records nothing when the provider refuses the message", async () => {

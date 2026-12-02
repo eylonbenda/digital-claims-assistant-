@@ -23,18 +23,15 @@ export const DOC_OPTIONS: { type: string; label: string }[] = [
   { type: "id_card",               label: "תעודת זהות" },
   { type: "car_photo",             label: "תמונות נוספות" },
   { type: "third_party_doc",       label: "מסמכי צד ג'" },
+  // Collected by the client in the wizard, but the agent uploads an updated one too:
+  // a newer vehicle licence replaces the old (lib/claims/replace.ts).
+  { type: "drivers_license",       label: "רישיון נהיגה" },
+  { type: "vehicle_reg",           label: "רישיון רכב" },
   { type: "other",                 label: "אחר" },
 ];
 
-// What the classifier may answer: everything above plus the two licence types an
-// agent can also file (they are collected by the wizard, so the manual upload
-// list leaves them out).
-export const CLASSIFY_LABELS: { type: string; label: string }[] = [
-  ...DOC_OPTIONS.filter((o) => o.type !== "other"),
-  { type: "drivers_license", label: "רישיון נהיגה" },
-  { type: "vehicle_reg",     label: "רישיון רכב" },
-  { type: "other",           label: "אחר" },
-];
+// What the classifier may answer — the same types an agent can file.
+export const CLASSIFY_LABELS: { type: string; label: string }[] = DOC_OPTIONS;
 
 export const docLabel = (type: string): string =>
   CLASSIFY_LABELS.find((o) => o.type === type)?.label ?? type;

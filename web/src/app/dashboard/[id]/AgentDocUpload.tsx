@@ -3,6 +3,7 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { DOC_OPTIONS } from "@/lib/claims/doc-labels";
+import ReplacedNote from "./ReplacedNote";
 
 // Also the re-file options on each card in ClaimDocuments.
 export { DOC_OPTIONS };
@@ -15,6 +16,7 @@ export default function AgentDocUpload({ claimId }: { claimId: string }) {
   const [uploading, setUploading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  const [replaced, setReplaced] = useState<{ type: string; ids: { id: string }[] } | null>(null);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -40,6 +42,7 @@ export default function AgentDocUpload({ claimId }: { claimId: string }) {
       setError(json.error ?? "שגיאה בהעלאה");
     } else {
       setDone(true);
+      setReplaced(json.replaced?.length ? { type: json.type, ids: json.replaced } : null);
       if (fileRef.current) fileRef.current.value = "";
       router.refresh(); // revalidate server components (checklist + docs gallery)
     }
@@ -95,6 +98,7 @@ export default function AgentDocUpload({ claimId }: { claimId: string }) {
 
       {error && <p className="text-xs text-red-600">{error}</p>}
       {done && <p className="text-xs text-green-600">הועלה בהצלחה ✓</p>}
+      {done && replaced && <ReplacedNote claimId={claimId} type={replaced.type} replaced={replaced.ids} />}
 
       <button
         type="submit"

@@ -4,6 +4,7 @@ import { FORWARD_HEADER } from "@/lib/email/classify";
 import { emailConfig, type EmailConfig } from "@/lib/email/config";
 import { recordDeliveryFailure } from "@/lib/email/failure";
 import { FILES_IN_APP_NOTE, alreadyHasIt, planForward, type ForwardStatus } from "@/lib/email/forward";
+import { markCompletionsFromBusinessReply } from "@/lib/email/business-reply-apply";
 import { ingestInbound, type IngestResult } from "@/lib/email/ingest";
 import { readDeliveryFailure, readInbound, sendEmail, verifyWebhook } from "@/lib/email/provider";
 import { supabaseEmailStore, supabaseFailureStore, supabaseForwardStore } from "@/lib/email/store";
@@ -97,6 +98,18 @@ export async function POST(request: Request) {
         console.error(
           `inbound email: forward status not recorded (${err instanceof Error ? err.message : String((err as { message?: string })?.message ?? err)}) — check that migration 017_claim_email_forward.sql has been applied`,
         );
+      }
+      // The clerk answered from her own mailbox with the files the insurer asked
+      // for: the claim goes back to "sent". Best effort, like the copy above.
+      if (result.kind === "business" && result.claimId) {
+        try {
+          await markCompletionsFromBusinessReply(createServiceClient(), {
+            claimId: result.claimId,
+            emailId: result.emailId,
+          });
+        } catch (err) {
+          await reportError(WHERE, err, { claimId: result.claimId, step: "completions" });
+        }
       }
     }
     return Response.json({ ok: true, outcome: result.outcome });

@@ -3,7 +3,8 @@ import { claimFlags, computeChecklist, satisfiedDocTypes, type ComputedItem } fr
 import { effectiveClaimData, type ClaimSummaryJson } from "@/lib/formfill/effective";
 import { formFacts, isRepairPriced, FORM_KIND } from "@/lib/forms/kinds";
 import type { ClaimType } from "@/lib/tasks/types";
-import { composeSubmission, type Submission } from "./compose";
+import { composeSubmission, type AttachmentSelection, type Submission } from "./compose";
+import { activeDocuments } from "@/lib/claims/active-documents";
 
 // Everything the submission is built from, as the database holds it. The claim page
 // and the send route both go through buildSubmission(), so the packet the clerk
@@ -24,7 +25,7 @@ export type SubmissionSource = {
     policy_activated?: boolean | null;
     garage_network_rider?: boolean | null;
   };
-  docs: { type: string; storage_path: string }[];
+  docs: { id?: string; type: string; storage_path: string }[];
   // generated_forms, newest first.
   forms: { insurer: string | null; storage_path: string; kind: string }[];
   thirdParties: { plate: string | null; insurer: string | null }[];
@@ -34,7 +35,7 @@ export type SubmissionSource = {
 export const SUBMISSION_CLAIM_COLUMNS =
   "id, client_name, claim_type, policy_insurer, at_fault_insurer, summary_json, created_at, checklist_state, theft, lien, business_use, policy_activated, garage_network_rider";
 
-export function buildSubmission(src: SubmissionSource): {
+export function buildSubmission(src: SubmissionSource, selection?: AttachmentSelection): {
   checklist: ComputedItem[];
   submission: Submission | null;
 } {
@@ -92,6 +93,7 @@ export function buildSubmission(src: SubmissionSource): {
     demandForms: forms
       .filter((f) => f.kind === FORM_KIND.demand)
       .map((f) => ({ storage_path: f.storage_path })),
+    selection,
   });
 
   return { checklist, submission };
@@ -111,9 +113,9 @@ export async function loadSubmissionSource(
   if (!claim) return null;
 
   const [{ data: docs }, { data: forms }, { data: tps }, { data: agent }] = await Promise.all([
-    supabase
+    activeDocuments(supabase
       .from("claim_documents")
-      .select("type, storage_path, uploaded_at")
+      .select("id, type, storage_path, uploaded_at"))
       .eq("claim_id", claimId)
       .order("uploaded_at", { ascending: true }),
     supabase
@@ -128,7 +130,9 @@ export async function loadSubmissionSource(
   const c = claim as unknown as SubmissionSource["claim"] & { handling_status: string | null; status: string };
   return {
     claim: c,
-    docs: (docs ?? []).map((d) => ({ type: d.type as string, storage_path: d.storage_path as string })),
+    docs: (docs ?? []).map((d) => ({
+      id: d.id as string, type: d.type as string, storage_path: d.storage_path as string,
+    })),
     forms: (forms ?? []).map((f) => ({
       insurer: (f.insurer as string | null) ?? null,
       storage_path: f.storage_path as string,

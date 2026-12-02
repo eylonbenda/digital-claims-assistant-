@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CLASSIFY_LABELS, docLabel } from "@/lib/claims/doc-labels";
 import { runPool } from "@/lib/files/pool";
+import ReplacedNote from "./ReplacedNote";
 
 const MAX_PARALLEL = 3;
 const ACCEPT = ".jpg,.jpeg,.png,.heic,.pdf";
@@ -17,6 +18,8 @@ type Row = {
   detected?: boolean;
   error?: string;
   retyping?: boolean;
+  // Older files of the same single-file type this one replaced (upload or retype).
+  replaced?: { id: string }[];
 };
 
 // Drop every document of the claim at once: each file is stored and filed under
@@ -50,7 +53,9 @@ export default function DocDropZone({ claimId }: { claimId: string }) {
           patchRow(key, { state: "error", error: json.error ?? "ההעלאה נכשלה" });
           return;
         }
-        patchRow(key, { state: "done", docId: json.id, type: json.type, detected: !!json.detected });
+        patchRow(key, {
+          state: "done", docId: json.id, type: json.type, detected: !!json.detected, replaced: json.replaced ?? [],
+        });
       } catch {
         patchRow(key, { state: "error", error: "ההעלאה נכשלה — בדקו את החיבור ונסו שוב" });
       }
@@ -72,7 +77,8 @@ export default function DocDropZone({ claimId }: { claimId: string }) {
       return;
     }
     // Chosen by the handler now, so it no longer reads as "not detected".
-    patchRow(row.key, { retyping: false, type, detected: true });
+    const json = await res.json().catch(() => ({}));
+    patchRow(row.key, { retyping: false, type, detected: true, replaced: json.replaced ?? [] });
     router.refresh();
   }
 
@@ -159,6 +165,14 @@ export default function DocDropZone({ claimId }: { claimId: string }) {
                       (r.error ??
                         (r.detected ? `← ${docLabel(r.type!)}` : "לא זוהה, תויק כ״אחר״ — בחרו סוג"))}
                   </p>
+                  {r.state === "done" && r.type && r.replaced && r.replaced.length > 0 && (
+                    <ReplacedNote
+                      claimId={claimId}
+                      type={r.type}
+                      replaced={r.replaced}
+                      onUndone={() => patchRow(r.key, { replaced: [] })}
+                    />
+                  )}
                 </div>
                 {r.state === "done" && (
                   <select

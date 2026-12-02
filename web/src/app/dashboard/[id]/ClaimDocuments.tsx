@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { DOC_OPTIONS } from "./AgentDocUpload";
+import { RESTORE, RESTORE_FAILED, replacedSection } from "./replaced-copy";
+import ReplacedNote from "./ReplacedNote";
 
 export type DocView = {
   id: string;
@@ -49,18 +51,23 @@ function isImage(mime: string | null) {
   return !!mime && mime.startsWith("image/");
 }
 
+// A file a newer upload of the same type replaced (migration 019): kept, restorable.
+export type ReplacedDocView = { id: string; type: string; uploaded_at: string; url: string | null };
+
 export default function ClaimDocuments({
   claimId,
   docs,
+  replaced = [],
   closed = false,
 }: {
   claimId: string;
   docs: DocView[];
+  replaced?: ReplacedDocView[];
   closed?: boolean;
 }) {
   const [zoom, setZoom] = useState<DocView | null>(null);
 
-  if (docs.length === 0) {
+  if (docs.length === 0 && replaced.length === 0) {
     return (
       <p className="rounded-xl border border-dashed border-zinc-300 p-8 text-center text-sm text-zinc-500">
         הלקוח עדיין לא העלה מסמכים.
@@ -107,6 +114,26 @@ export default function ClaimDocuments({
         );
       })}
 
+      {replaced.length > 0 && (
+        <details className="rounded-xl border border-line p-3">
+          <summary className="cursor-pointer text-sm font-medium text-zinc-700">{replacedSection(replaced.length)}</summary>
+          <ul className="mt-2 space-y-2">
+            {replaced.map((r) => (
+              <li key={r.id} className="flex flex-wrap items-center gap-3 text-xs text-zinc-600">
+                <span>{labelOf(r.type)}</span>
+                <span>{new Date(r.uploaded_at).toLocaleDateString("he-IL")}</span>
+                {r.url && (
+                  <a href={r.url} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
+                    צפה בקובץ ↗
+                  </a>
+                )}
+                {!closed && <RestoreButton claimId={claimId} docId={r.id} />}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
       {zoom && (
         <button
           type="button"
@@ -125,6 +152,28 @@ export default function ClaimDocuments({
         </button>
       )}
     </div>
+  );
+}
+
+function RestoreButton({ claimId, docId }: { claimId: string; docId: string }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  async function restore() {
+    setBusy(true);
+    setFailed(false);
+    const res = await fetch(`/api/claims/${claimId}/documents/${docId}/restore`, { method: "POST" }).catch(() => null);
+    setBusy(false);
+    if (!res?.ok) setFailed(true);
+    else router.refresh();
+  }
+  return (
+    <span>
+      <button type="button" onClick={restore} disabled={busy} className="font-medium text-brand hover:underline disabled:opacity-50">
+        {RESTORE}
+      </button>
+      {failed && <span className="ms-2 text-red-600">{RESTORE_FAILED}</span>}
+    </span>
   );
 }
 
@@ -178,6 +227,8 @@ function DocActions({ claimId, doc }: { claimId: string; doc: DocView }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // A retype into a single-file type that already had a file replaced it: say so, with undo.
+  const [replaced, setReplaced] = useState<{ type: string; ids: { id: string }[] } | null>(null);
   const url = `/api/claims/${claimId}/documents/${doc.id}`;
   // A type outside the agent list (shouldn't happen) still shows as selected.
   const options = DOC_OPTIONS.some((o) => o.type === doc.type)
@@ -190,8 +241,12 @@ function DocActions({ claimId, doc }: { claimId: string; doc: DocView }) {
     const res = await fetch(url, init);
     const json = await res.json().catch(() => ({}));
     setBusy(false);
-    if (!res.ok) setError(json.error ?? "שגיאה");
-    else router.refresh();
+    if (!res.ok) {
+      setError(json.error ?? "שגיאה");
+      return;
+    }
+    setReplaced(json.replaced?.length && json.type ? { type: json.type, ids: json.replaced } : null);
+    router.refresh();
   }
 
   function retype(type: string) {
@@ -237,6 +292,7 @@ function DocActions({ claimId, doc }: { claimId: string; doc: DocView }) {
         </button>
       </div>
       {error && <p className="mt-0.5 text-xs text-red-600">{error}</p>}
+      {replaced && <ReplacedNote claimId={claimId} type={replaced.type} replaced={replaced.ids} />}
     </div>
   );
 }
