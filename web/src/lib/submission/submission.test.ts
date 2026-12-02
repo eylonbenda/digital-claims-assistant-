@@ -3,8 +3,8 @@ import type { ComputedItem } from "@/lib/claims/checklist";
 import { INSURER_DIRECTORY } from "./directory";
 import { matchInsurer } from "./match";
 import { buildSubject } from "./subject";
-import { buildBody } from "./body";
-import { composeSubmission, type SubmissionClaim } from "./compose";
+import { buildBody, joinBody } from "./body";
+import { composeSubmission, otherDocuments, type SubmissionClaim } from "./compose";
 
 const CLAIM: SubmissionClaim = {
   id: "a1b2c3d4-0000-0000-0000-000000000000",
@@ -289,5 +289,75 @@ describe("composeSubmission — one file under two types", () => {
     if (!r) throw new Error("expected submission");
     expect(r.attachments).toEqual([{ label: 'דוח שמאי + חשבון שכ"ט שמאי', storagePath: "c/1/report.pdf" }]);
     expect(r.body).toContain('- דוח שמאי + חשבון שכ"ט שמאי');
+  });
+});
+
+describe("composeSubmission — the clerk's file selection", () => {
+  const checklist: ComputedItem[] = [doc("vehicle_reg", "רישיון רכב", "vehicle_reg"), doc("car_photo", "תמונות נזק", "car_photo")];
+  const docs = [
+    { type: "vehicle_reg", storage_path: "docs/reg.pdf" },
+    { type: "car_photo", storage_path: "docs/photo.jpg" },
+  ];
+  const input = { claim: CLAIM, checklist, docs, forms: [], demandForms: [] };
+
+  test("drops an excluded file and adds an extra one, and the body lists what is left", () => {
+    const r = composeSubmission({
+      ...input,
+      selection: { exclude: ["docs/photo.jpg"], extras: [{ label: "אחר", storagePath: "docs/letter.pdf" }] },
+    })!;
+    expect(r.attachments).toEqual([
+      { label: "רישיון רכב", storagePath: "docs/reg.pdf" },
+      { label: "אחר", storagePath: "docs/letter.pdf" },
+    ]);
+    expect(r.body).toContain("- רישיון רכב\n- אחר");
+    expect(r.body).not.toContain("תמונות נזק");
+  });
+
+  test("an extra already in the packet is attached once", () => {
+    const r = composeSubmission({
+      ...input, selection: { exclude: [], extras: [{ label: "אחר", storagePath: "docs/reg.pdf" }] },
+    })!;
+    expect(r.attachments.map((a) => a.storagePath)).toEqual(["docs/reg.pdf", "docs/photo.jpg"]);
+  });
+
+  test("with every file excluded the body has no attachment list", () => {
+    const r = composeSubmission({ ...input, selection: { exclude: ["docs/reg.pdf", "docs/photo.jpg"], extras: [] } })!;
+    expect(r.attachments).toEqual([]);
+    expect(r.body).not.toContain("המסמכים המצורפים");
+  });
+
+  test("bodyParts + the labels rebuild the same body (what the panel does)", () => {
+    const r = composeSubmission(input)!;
+    expect(joinBody(r.bodyParts, r.attachments.map((a) => a.label))).toBe(r.body);
+    expect(r.body).toBe(buildBody(CLAIM, ["רישיון רכב", "תמונות נזק"]));
+  });
+});
+
+describe("otherDocuments", () => {
+  test("lists the claim's files outside the default packet, numbering same-type files", () => {
+    const others = otherDocuments(
+      [
+        { id: "d1", type: "vehicle_reg", storage_path: "docs/reg.pdf" },
+        { id: "d2", type: "other", storage_path: "docs/a.pdf" },
+        { id: "d3", type: "other", storage_path: "docs/b.pdf" },
+        { id: "d4", type: "police_report", storage_path: "docs/police.pdf" },
+      ],
+      new Set(["docs/reg.pdf"]),
+    );
+    expect(others.map((d) => d.id)).toEqual(["d2", "d3", "d4"]);
+    expect(others[0].label).toMatch(/\(1\/2\)$/);
+    expect(others[1].label).toMatch(/\(2\/2\)$/);
+    expect(others[2].label).not.toMatch(/\(/);
+  });
+
+  test("one stored file filed under two types is offered once", () => {
+    const others = otherDocuments(
+      [
+        { id: "d1", type: "other", storage_path: "docs/same.pdf" },
+        { id: "d2", type: "police_report", storage_path: "docs/same.pdf" },
+      ],
+      new Set(),
+    );
+    expect(others.map((d) => d.id)).toEqual(["d1"]);
   });
 });

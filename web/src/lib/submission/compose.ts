@@ -3,7 +3,8 @@ import type { ClaimType } from "@/lib/tasks/types";
 import { INSURER_DIRECTORY, claimsAddress } from "./directory";
 import { matchInsurer } from "./match";
 import { buildSubject } from "./subject";
-import { buildBody } from "./body";
+import { bodyParts, joinBody, type BodyParts } from "./body";
+import { docLabel } from "@/lib/claims/doc-labels";
 
 // The slice of a claim the submission builders need. Built by the cockpit page
 // from data it already loads — no extra queries.
@@ -26,8 +27,46 @@ export type Submission = {
   verified: boolean;
   subject: string;
   body: string;
+  // The body around its attachment list — the panel rebuilds the text from it.
+  bodyParts: BodyParts;
   attachments: { label: string; storagePath: string }[];
 };
+
+/** The clerk's changes to the packet: default files left out, other claim files added. */
+export type AttachmentSelection = {
+  exclude: string[]; // storage paths of default attachments
+  extras: { label: string; storagePath: string }[];
+};
+
+/**
+ * The claim's files that are NOT in the default packet — off this track's checklist,
+ * or filed as "other". The clerk can add them to the send. Labeled once here, for
+ * the panel and the send route alike, so both name a file the same way.
+ */
+export function otherDocuments(
+  docs: { id: string; type: string; storage_path: string }[],
+  defaultPaths: Set<string>,
+): { id: string; label: string; storagePath: string }[] {
+  const seenPath = new Set<string>();
+  const rest = docs.filter((d) => {
+    if (defaultPaths.has(d.storage_path) || seenPath.has(d.storage_path)) return false;
+    seenPath.add(d.storage_path);
+    return true;
+  });
+  const perType = new Map<string, number>();
+  rest.forEach((d) => perType.set(d.type, (perType.get(d.type) ?? 0) + 1));
+  const seen = new Map<string, number>();
+  return rest.map((d) => {
+    const n = perType.get(d.type)!;
+    const i = (seen.get(d.type) ?? 0) + 1;
+    seen.set(d.type, i);
+    return {
+      id: d.id,
+      label: n > 1 ? `${docLabel(d.type)} (${i}/${n})` : docLabel(d.type),
+      storagePath: d.storage_path,
+    };
+  });
+}
 
 export function composeSubmission(input: {
   claim: SubmissionClaim;
@@ -36,8 +75,10 @@ export function composeSubmission(input: {
   forms: { insurer: string | null; storage_path: string }[];
   // Generated demand forms (טופס דרישה), newest first.
   demandForms: { storage_path: string }[];
+  // Absent: the default packet. The body lists whatever is finally attached.
+  selection?: AttachmentSelection;
 }): Submission | null {
-  const { claim, checklist, docs, forms, demandForms } = input;
+  const { claim, checklist, docs, forms, demandForms, selection } = input;
   if (claim.claimType === "unknown") return null;
 
   // matchInsurer accepts both canonical keys and Hebrew labels, so this covers
@@ -86,16 +127,21 @@ export function composeSubmission(input: {
   const demand = demandForms[0];
   if (claim.claimType === "third_party_report" && !hasUploadedDemand && demand) attachments.push({ label: "טופס דרישה", storagePath: demand.storage_path });
 
+  const dropped = new Set(selection?.exclude ?? []);
+  const final = attachments.filter((a) => !dropped.has(a.storagePath));
+  for (const extra of selection?.extras ?? []) {
+    if (!final.some((a) => a.storagePath === extra.storagePath)) final.push(extra);
+  }
+
+  const parts = bodyParts(claim);
   return {
     insurerKey: insurerKey ?? null,
     recipient,
     cc: recipient && entry ? entry.cc : [],
     verified: recipient !== null,
     subject: buildSubject(claim),
-    body: buildBody(
-      claim,
-      attachments.map((a) => a.label),
-    ),
-    attachments,
+    body: joinBody(parts, final.map((a) => a.label)),
+    bodyParts: parts,
+    attachments: final,
   };
 }

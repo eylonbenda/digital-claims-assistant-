@@ -39,6 +39,7 @@ import { deleteBlocker } from "@/lib/claims/delete";
 import { loadQueue } from "@/lib/outbound/load";
 import { isRepairPriced, FORM_KIND } from "@/lib/forms/kinds";
 import { buildSubmission, type SubmissionSource } from "@/lib/submission/build";
+import { otherDocuments } from "@/lib/submission/compose";
 import SubmissionPanel, { type SubmissionView } from "./SubmissionPanel";
 import ClaimTimeline from "./ClaimTimeline";
 import type { TimelineEvent } from "@/lib/email/timeline";
@@ -406,10 +407,17 @@ export default async function ClaimDetailPage({
           recipient: submission.recipient,
           subject: submission.subject,
           body: submission.body,
+          bodyParts: submission.bodyParts,
           attachments: submission.attachments.map((a) => ({
             label: a.label,
             url: urlByPath.get(a.storagePath) ?? null,
+            path: a.storagePath,
           })),
+          // The claim's files outside the default packet — the clerk can add them.
+          otherDocs: otherDocuments(
+            (rows ?? []).map((r) => ({ id: r.id as string, type: r.type as string, storage_path: r.storage_path })),
+            new Set(submission.attachments.map((a) => a.storagePath)),
+          ).map((d) => ({ id: d.id, label: d.label, url: urlByPath.get(d.storagePath) ?? null, path: d.storagePath })),
         }
       : null;
 

@@ -6,14 +6,52 @@ import { SUBMISSION_COPY as C } from "@/lib/submission/copy";
 import { validRecipient } from "@/lib/submission/confirm";
 import { EMAIL_COPY as E } from "@/lib/email/copy";
 import { MAX_BODY_CHARS } from "@/lib/email/send";
+import { joinBody, type BodyParts } from "@/lib/submission/body";
 
 export type SubmissionView = {
   insurerKey: string | null;
   recipient: string | null; // verified directory address, else null
   subject: string;
   body: string;
-  attachments: { label: string; url: string | null }[];
+  bodyParts: BodyParts;
+  // The default packet. `path` identifies a file to the send route.
+  attachments: { label: string; url: string | null; path: string }[];
+  // The claim's other files — sent only when the clerk ticks them.
+  otherDocs: { id: string; label: string; url: string | null; path: string }[];
 };
+
+// One file of the send: its label, a download link, and — in the direct send — a tick.
+function FileRow({ file, checked, onToggle, disabled }: {
+  file: { label: string; url: string | null };
+  checked: boolean | null; // null: no checkbox
+  onToggle: () => void;
+  disabled: boolean;
+}) {
+  return (
+    <li className="flex items-center justify-between gap-3 rounded-lg border border-zinc-100 bg-zinc-50 px-3 py-1.5 text-sm">
+      {checked === null ? (
+        <span className="text-zinc-700">{file.label}</span>
+      ) : (
+        <label className="flex min-w-0 items-center gap-2 text-zinc-700">
+          <input type="checkbox" checked={checked} onChange={onToggle} disabled={disabled} />
+          <span className={checked ? "" : "text-zinc-400 line-through"}>{file.label}</span>
+        </label>
+      )}
+      {file.url ? (
+        <a
+          href={file.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="shrink-0 text-xs font-medium text-blue-600 hover:underline"
+        >
+          הורדה ↗
+        </a>
+      ) : (
+        <span className="shrink-0 text-xs text-red-500">קישור לא זמין</span>
+      )}
+    </li>
+  );
+}
 
 type Props = {
   claimId: string;
@@ -92,10 +130,57 @@ export default function SubmissionPanel({
   // when the claim changes under an edit (a document added), the edit is kept and
   // the clerk is told its attachment list may be out of date.
   const [draft, setDraft] = useState<{ base: string; text: string } | null>(null);
-  const bodyText = draft?.text ?? submission.body;
-  const edited = draft !== null && draft.text !== submission.body;
-  const draftStale = edited && draft.base !== submission.body;
+
+  // The files of the direct send. The default packet goes out unless the clerk
+  // unticks a file; the claim's other files (off the checklist, or filed as "other")
+  // go only when ticked. A file uploaded here is stored on the claim and auto-filed:
+  // under a checklist type it joins the default packet, otherwise it shows up among
+  // the other files, already ticked.
+  const [excluded, setExcluded] = useState<string[]>([]); // default attachments, by path
+  const [picked, setPicked] = useState<string[]>([]); // other files, by document id
+  const [uploads, setUploads] = useState<string[]>([]); // paths uploaded from this panel
+  const [uploading, setUploading] = useState(0);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const sending = submission.attachments.filter((a) => !excluded.includes(a.path));
+  const extras = submission.otherDocs.filter((d) => picked.includes(d.id));
+  const finalLabels = [...sending, ...extras].map((a) => a.label);
+  // An upload the page has not re-rendered with yet: its place in the lists is unknown.
+  const knownPaths = new Set([...submission.attachments, ...submission.otherDocs].map((a) => a.path));
+  const settling = uploading > 0 || uploads.some((p) => !knownPaths.has(p));
+
+  // The generated text for the files as they are ticked now — the same text the
+  // server builds for this selection.
+  const generated = joinBody(submission.bodyParts, finalLabels);
+  const bodyText = draft?.text ?? generated;
+  const edited = draft !== null && draft.text !== generated;
+  const draftStale = edited && draft.base !== generated;
   const bodyValid = !edited || (!!bodyText.trim() && bodyText.length <= MAX_BODY_CHARS);
+
+  async function attach(files: File[]) {
+    setUploadError(null);
+    for (const file of files) {
+      setUploading((n) => n + 1);
+      const fd = new FormData();
+      fd.append("type", "auto");
+      fd.append("file", file);
+      const res = await fetch(`/api/claims/${claimId}/documents`, { method: "POST", body: fd }).catch(() => null);
+      const json = (await res?.json().catch(() => null)) as
+        | { id?: string; path?: string; error?: string }
+        | null;
+      setUploading((n) => n - 1);
+      if (!res?.ok || !json?.id || !json.path) {
+        setUploadError(json?.error ?? E.uploadFailed);
+        continue;
+      }
+      setUploads((cur) => [...cur, json.path!]);
+      setPicked((cur) => [...cur, json.id!]);
+    }
+    if (fileRef.current) fileRef.current.value = "";
+    startTransition(() => router.refresh()); // the lists and the checklist pick the file up
+  }
+  const toggle = (list: string[], key: string) => (list.includes(key) ? list.filter((x) => x !== key) : [...list, key]);
 
   const recipientValid = !!validRecipient(recipient);
   const addressOf = (key: string) => insurers.find((i) => i.key === key)?.address ?? null;
@@ -154,6 +239,11 @@ export default function SubmissionPanel({
         confirmed: true,
         ...(insurerKey ? { insurerKey } : {}),
         ...(edited ? { body: bodyText } : {}),
+        // Only what is still on the page's lists: a file replaced since is not named.
+        ...(sending.length < submission.attachments.length
+          ? { exclude: submission.attachments.filter((a) => excluded.includes(a.path)).map((a) => a.path) }
+          : {}),
+        ...(extras.length ? { extraDocumentIds: extras.map((d) => d.id) } : {}),
       }),
     }).catch(() => null);
     if (!res?.ok) {
@@ -315,7 +405,7 @@ export default function SubmissionPanel({
               id="sub-body"
               dir="rtl"
               value={bodyText}
-              onChange={(e) => setDraft({ base: draft?.base ?? submission.body, text: e.target.value })}
+              onChange={(e) => setDraft({ base: draft?.base ?? generated, text: e.target.value })}
               disabled={busy}
               rows={Math.min(Math.max(bodyText.split("\n").length + 1, 6), 14)}
               className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-800"
@@ -329,27 +419,58 @@ export default function SubmissionPanel({
 
         <div>
           <span className="mb-1 block text-xs font-medium text-zinc-500">
-            {C.attachmentsLabel} ({submission.attachments.length})
+            {C.attachmentsLabel} ({direct.enabled ? finalLabels.length : submission.attachments.length})
           </span>
           <ul className="space-y-1">
-            {submission.attachments.map((a, i) => (
-              <li key={i} className="flex items-center justify-between rounded-lg border border-zinc-100 bg-zinc-50 px-3 py-1.5 text-sm">
-                <span className="text-zinc-700">{a.label}</span>
-                {a.url ? (
-                  <a
-                    href={a.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs font-medium text-blue-600 hover:underline"
-                  >
-                    הורדה ↗
-                  </a>
-                ) : (
-                  <span className="text-xs text-red-500">קישור לא זמין</span>
-                )}
-              </li>
+            {submission.attachments.map((a) => (
+              <FileRow
+                key={a.path}
+                file={a}
+                // Without direct send the clerk attaches by hand: nothing to tick.
+                checked={direct.enabled ? !excluded.includes(a.path) : null}
+                onToggle={() => setExcluded((cur) => toggle(cur, a.path))}
+                disabled={busy}
+              />
             ))}
           </ul>
+          {direct.enabled && (
+            <div className="mt-3 space-y-1">
+              {submission.otherDocs.length > 0 && (
+                <>
+                  <span className="block text-xs font-medium text-zinc-500">{E.otherFiles}</span>
+                  <ul className="space-y-1">
+                    {submission.otherDocs.map((d) => (
+                      <FileRow
+                        key={d.id}
+                        file={d}
+                        checked={picked.includes(d.id)}
+                        onToggle={() => setPicked((cur) => toggle(cur, d.id))}
+                        disabled={busy}
+                      />
+                    ))}
+                  </ul>
+                </>
+              )}
+              <input
+                ref={fileRef}
+                type="file"
+                multiple
+                accept="image/*,application/pdf,.heic"
+                className="hidden"
+                onChange={(e) => void attach(Array.from(e.target.files ?? []))}
+              />
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                disabled={busy}
+                className="rounded-lg border border-teal-300 px-3 py-1 text-xs font-medium text-teal-700 hover:bg-teal-50 disabled:opacity-50"
+              >
+                ＋ {E.attachFromComputer}
+              </button>
+              {settling && <p className="text-xs text-zinc-500">{E.fileIdentifying}</p>}
+              {uploadError && <p role="alert" className="text-xs text-red-700">{uploadError}</p>}
+            </div>
+          )}
         </div>
 
         <div className="max-w-xs">
@@ -405,9 +526,7 @@ export default function SubmissionPanel({
                   <dd className="text-zinc-800">{submission.subject}</dd>
                   <dt className="text-zinc-500">{E.confirmAttachments}</dt>
                   <dd className="text-zinc-800">
-                    {submission.attachments.length === 0
-                      ? "—"
-                      : submission.attachments.map((a) => a.label).join(" · ")}
+                    {finalLabels.length === 0 ? "—" : finalLabels.join(" · ")}
                   </dd>
                 </dl>
                 {/* What will go out — edited above, in the panel, not here. */}
@@ -418,7 +537,7 @@ export default function SubmissionPanel({
                   <button
                     type="button"
                     onClick={sendDirect}
-                    disabled={busy || !bodyValid}
+                    disabled={busy || !bodyValid || settling}
                     className="rounded-lg bg-teal-600 px-4 py-1.5 text-sm font-medium text-white hover:bg-teal-700 disabled:opacity-50"
                   >
                     {busy ? E.sending : incomplete ? C.sendAnyway : E.confirmYes}
@@ -440,7 +559,7 @@ export default function SubmissionPanel({
                   setError(null);
                   setConfirming(true);
                 }}
-                disabled={!recipientValid || !bodyValid}
+                disabled={!recipientValid || !bodyValid || settling}
                 className="rounded-lg bg-teal-600 px-4 py-2 text-sm font-medium text-white hover:bg-teal-700 disabled:opacity-40"
                 title={recipientValid ? undefined : C.invalidRecipient}
               >
