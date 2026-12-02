@@ -1,6 +1,7 @@
 import type { ClaimType } from "@/lib/tasks/types";
 import { effectiveHandling } from "@/lib/handling/effective";
 import { sentMilestoneFor } from "@/lib/handling/transitions";
+import { SUBMISSION_COPY } from "./copy";
 
 // Basic shape check so a PII packet can't be "confirmed sent" to garbage.
 export function validRecipient(s: string): string | null {
@@ -12,6 +13,9 @@ export type ConfirmInput = {
   recipient: string;
   subject: string;
   insurerKey?: string;
+  // The claim reached the insurer outside the app (phone, portal, another party):
+  // nothing was emailed, so there is no recipient or subject to record.
+  outsideApp?: boolean;
   current: {
     claim_type: ClaimType;
     handling_status: string | null;
@@ -28,8 +32,8 @@ export type ConfirmPlan = {
 
 // Pure planner behind POST /api/claims/[id]/submission.
 export function planConfirm(input: ConfirmInput): { error: string } | ConfirmPlan {
-  const recipient = validRecipient(input.recipient);
-  if (!recipient) return { error: "כתובת הנמען אינה תקינה" };
+  const recipient = input.outsideApp ? null : validRecipient(input.recipient);
+  if (!input.outsideApp && !recipient) return { error: "כתובת הנמען אינה תקינה" };
 
   const milestone = sentMilestoneFor(input.current.claim_type);
   if (!milestone) return { error: "יש לסווג את התביעה לפני שליחה למבטחת" };
@@ -56,9 +60,12 @@ export function planConfirm(input: ConfirmInput): { error: string } | ConfirmPla
     update,
     event: {
       type: "submission_confirmed",
+      // No recipient on an outside-the-app confirm: it must not join the claim's
+      // compose allow-list. `note` is what the timeline shows next to the status.
       payload: {
-        recipient,
-        subject: input.subject,
+        ...(recipient
+          ? { recipient, subject: input.subject }
+          : { outsideApp: true, note: SUBMISSION_COPY.outsideNote }),
         ...(input.insurerKey ? { insurerKey: input.insurerKey } : {}),
       },
     },

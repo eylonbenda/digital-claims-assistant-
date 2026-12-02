@@ -32,6 +32,12 @@ export type ClaimFlags = {
   business_use: boolean;
   policy_activated: boolean;
   garage_network_rider: boolean;
+  // The licence has no second side to photograph (a temporary paper licence), or the
+  // client can only supply one. One image then satisfies the licence, and a signed
+  // consent form (info_consent) is required in place of the missing side — the insurer
+  // pulls the licence data from משרד הרישוי instead (pilot, 2026-11-30).
+  // Not a claims column: derived by licenceOneSide(), so it ships without a migration.
+  licence_one_side: boolean;
   // Third-party claim settled on the appraiser's estimate, car not repaired
   // ("דו"ח גלובלי"). Only meaningful on third_party_report.
   no_repair: boolean;
@@ -41,6 +47,42 @@ export type ClaimFlags = {
 // receipt, the car never enters a garage. Dropped (not just unblocked) so the chase
 // never asks for them; flipping the flag back restores them with their uploads intact.
 export const NO_REPAIR_DROPPED_KEYS = ["garage_invoice", "repair_receipt", "car_at_garage"] as const;
+
+// Key under claims.checklist_state where the agent's own answer is stored.
+export const LICENCE_ONE_SIDE_KEY = "licence_one_side";
+
+// Whether the claim runs on a one-sided licence. The agent's explicit answer
+// (checklist_state) wins in either direction; otherwise what the claimant ticked in
+// the wizard (summary_json.collected.licenceOneSide).
+export function licenceOneSide(summaryJson: unknown, checklistState: unknown): boolean {
+  const agent = (checklistState as Record<string, unknown> | null | undefined)?.[LICENCE_ONE_SIDE_KEY];
+  if (typeof agent === "boolean") return agent;
+  const collected = (summaryJson as { collected?: { licenceOneSide?: unknown } } | null | undefined)?.collected;
+  return collected?.licenceOneSide === true;
+}
+
+// The circumstance flags of a claims row, for computeChecklist. The one place that
+// knows which flags are columns and which are derived.
+export function claimFlags(c: {
+  theft?: unknown;
+  lien?: unknown;
+  business_use?: unknown;
+  policy_activated?: unknown;
+  garage_network_rider?: unknown;
+  no_repair?: unknown;
+  summary_json?: unknown;
+  checklist_state?: unknown;
+}): ClaimFlags {
+  return {
+    theft: !!c.theft,
+    lien: !!c.lien,
+    business_use: !!c.business_use,
+    policy_activated: !!c.policy_activated,
+    garage_network_rider: !!c.garage_network_rider,
+    licence_one_side: licenceOneSide(c.summary_json, c.checklist_state),
+    no_repair: !!c.no_repair,
+  };
+}
 
 export type ComputedItem = ChecklistItemDef & { done: boolean };
 
@@ -55,6 +97,20 @@ export const SECTION_LABELS: Record<ItemSection, string> = {
 
 // The licence item is satisfied by two uploads of one doc type (DOC_MIN_COUNT).
 const LICENCE_SIDES_NOTE = "שני הצדדים";
+export const LICENCE_ONE_SIDE_NOTE = "צד אחד — רישיון זמני / ללא צד אחורי";
+
+// The consent form that stands in for the missing licence side. Added to any track
+// whose checklist lists the licence, once licence_one_side is on.
+const LICENCE_CONSENT: ChecklistItemDef = {
+  key: "info_consent",
+  label: "טופס הסכמה למשרד הרישוי",
+  kind: "doc",
+  docType: "info_consent",
+  mandatory: true,
+  blocking: true,
+  section: "base",
+  note: "חתום ע\"י הנהג — במקום הצד החסר ברישיון",
+};
 
 // The third-party tracks list the driving licence only on claims opened from this
 // date. A mandatory base document keeps chase_missing_docs open (chaseItems), so
@@ -167,6 +223,8 @@ export const BOTH_SIDES_LICENCE_FROM = "2026-09-30T00:00:00Z";
 export function satisfiedDocTypes(
   rows: { type: string }[],
   claimCreatedAt?: string | null,
+  // ClaimFlags.licence_one_side — a single licence image is then all there is.
+  oneSidedLicence = false,
 ): Set<string> {
   const opened = claimCreatedAt ? new Date(claimCreatedAt).getTime() : NaN;
   const legacy = Number.isNaN(opened) || opened < Date.parse(BOTH_SIDES_LICENCE_FROM);
@@ -176,7 +234,8 @@ export function satisfiedDocTypes(
 
   const out = new Set<string>();
   for (const [type, n] of counts) {
-    if (n >= (legacy ? 1 : (DOC_MIN_COUNT[type] ?? 1))) out.add(type);
+    const min = oneSidedLicence && type === "drivers_license" ? 1 : (DOC_MIN_COUNT[type] ?? 1);
+    if (n >= (legacy ? 1 : min)) out.add(type);
   }
   return out;
 }
@@ -222,6 +281,22 @@ export function computeChecklist(
   items = items.map((i) =>
     i.requiresFlag && !flags[i.requiresFlag] ? { ...i, blocking: false } : i,
   );
+
+  // One-sided licence: the consent form joins the base documents right after the
+  // licence, with the licence's own standing on this track (it gates submission only
+  // where the licence does). A track that doesn't list the licence gets nothing.
+  if (flags.licence_one_side) {
+    const licence = items.find((i) => i.key === "drivers_license");
+    if (licence) {
+      items = items
+        .filter((i) => i.key !== LICENCE_CONSENT.key)
+        .flatMap((i) =>
+          i.key === "drivers_license"
+            ? [{ ...i, note: LICENCE_ONE_SIDE_NOTE }, { ...LICENCE_CONSENT, blocking: licence.blocking }]
+            : [i],
+        );
+    }
+  }
 
   return items.map((item) => {
     const done =

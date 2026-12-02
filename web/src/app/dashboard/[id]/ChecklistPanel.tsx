@@ -2,7 +2,13 @@
 
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { type ComputedItem, type ItemSection, DOC_MIN_COUNT, groupBySection } from "@/lib/claims/checklist";
+import {
+  type ComputedItem,
+  type ItemSection,
+  DOC_MIN_COUNT,
+  LICENCE_ONE_SIDE_KEY,
+  groupBySection,
+} from "@/lib/claims/checklist";
 import { AGENT_DOC_TYPES } from "@/lib/claims/agent-doc-types";
 import { isSystemMilestone } from "@/lib/handling/transitions";
 import { SYSTEM_MILESTONE_HINT } from "@/lib/handling/copy";
@@ -15,6 +21,10 @@ type Props = {
   docUrls?: Record<string, string>;
   // docType → number of uploaded files, for "one side of two" on the licence.
   docCounts?: Record<string, number>;
+  // The claim runs on a one-sided licence (temporary / no back) — see ClaimFlags.
+  licenceOneSide?: boolean;
+  // A pre-filled consent form exists for this claim's insurer (formfill/consent.ts).
+  consentFormAvailable?: boolean;
   // "core": the mandatory base documents, as one plain card.
   // "rest": every other document, folded behind a disclosure.
   // "milestones": the milestone ticks, folded behind their own disclosure.
@@ -31,7 +41,7 @@ function viewOf(item: ComputedItem): Props["view"] {
   return item.section === "base" && item.mandatory ? "core" : "rest";
 }
 
-export default function ChecklistPanel({ claimId, claimType, initialItems, docUrls = {}, docCounts = {}, view }: Props) {
+export default function ChecklistPanel({ claimId, claimType, initialItems, docUrls = {}, docCounts = {}, licenceOneSide = false, consentFormAvailable = false, view }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   // Local optimistic state for milestone toggles only
@@ -55,6 +65,18 @@ export default function ChecklistPanel({ claimId, claimType, initialItems, docUr
     startTransition(() => router.refresh());
   }
 
+  // The agent's answer to "does this licence have a second side". Not optimistic: the
+  // checklist it reshapes (licence count, consent form) comes back with the refresh.
+  async function setLicenceOneSide(next: boolean) {
+    await fetch(`/api/claims/${claimId}/checklist`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ key: LICENCE_ONE_SIDE_KEY, done: next }),
+    });
+    startTransition(() => router.refresh());
+  }
+  const licence = { oneSide: licenceOneSide, onChange: setLicenceOneSide, consentFormAvailable };
+
   if (view === "core") {
     // Unclassified: the document list depends on the track, and the classification
     // prompt above it already says so.
@@ -69,6 +91,7 @@ export default function ChecklistPanel({ claimId, claimType, initialItems, docUr
         docUrls={docUrls}
         docCounts={docCounts}
         claimId={claimId}
+        licence={licence}
       />
     );
   }
@@ -119,6 +142,7 @@ export default function ChecklistPanel({ claimId, claimType, initialItems, docUr
           docUrls={docUrls}
           docCounts={docCounts}
           claimId={claimId}
+          licence={licence}
         />
       ))}
     </div>
@@ -135,6 +159,7 @@ function SectionGroup({
   docUrls,
   docCounts,
   claimId,
+  licence,
 }: {
   section: ItemSection;
   label: string | null; // null: no header row (the enclosing disclosure names the group)
@@ -144,6 +169,7 @@ function SectionGroup({
   docUrls: Record<string, string>;
   docCounts: Record<string, number>;
   claimId: string;
+  licence: LicenceControl;
 }) {
   const done = items.filter((i) => i.done).length;
 
@@ -165,6 +191,12 @@ function SectionGroup({
             isPending={isPending}
             onToggle={onToggle}
             claimId={claimId}
+            licence={item.key === "drivers_license" ? licence : undefined}
+            consentFormUrl={
+              item.key === "info_consent" && licence.oneSide && licence.consentFormAvailable
+                ? `/api/claims/${claimId}/consent-form`
+                : undefined
+            }
             uploadedCount={item.docType ? (docCounts[item.docType] ?? 0) : 0}
             docUrl={
               item.kind === "doc" && item.done && item.docType
@@ -178,6 +210,8 @@ function SectionGroup({
   );
 }
 
+type LicenceControl = { oneSide: boolean; onChange: (next: boolean) => void; consentFormAvailable: boolean };
+
 function ChecklistRow({
   item,
   isPending,
@@ -185,6 +219,8 @@ function ChecklistRow({
   docUrl,
   claimId,
   uploadedCount,
+  licence,
+  consentFormUrl,
 }: {
   item: ComputedItem;
   isPending: boolean;
@@ -192,11 +228,15 @@ function ChecklistRow({
   docUrl?: string;
   claimId: string;
   uploadedCount: number;
+  // Only on the driving-licence row.
+  licence?: LicenceControl;
+  // Only on the consent row, while the form is still to be signed.
+  consentFormUrl?: string;
 }) {
   // A missing document the agent is allowed to upload gets its own upload button.
   const canUpload =
     item.kind === "doc" && !item.done && !!item.docType && AGENT_DOC_TYPES.has(item.docType);
-  const needed = item.docType ? (DOC_MIN_COUNT[item.docType] ?? 1) : 1;
+  const needed = licence?.oneSide ? 1 : item.docType ? (DOC_MIN_COUNT[item.docType] ?? 1) : 1;
   const partial = !item.done && needed > 1 && uploadedCount > 0;
   const isMilestone = item.kind === "milestone" && !isSystemMilestone(item.key);
 
@@ -258,7 +298,32 @@ function ChecklistRow({
         {!item.mandatory && !item.done && (
           <span className="mr-1 text-xs text-amber-600">(מותנה)</span>
         )}
+        {/* A temporary licence has no back: without this the row could never complete.
+            Offered while a side is still missing, and always reversible once on. */}
+        {licence && (licence.oneSide || !item.done) && (
+          <button
+            type="button"
+            onClick={() => licence.onChange(!licence.oneSide)}
+            disabled={isPending}
+            className="mr-1 block text-xs font-medium text-blue-600 hover:underline disabled:opacity-50"
+          >
+            {licence.oneSide
+              ? "לרישיון יש שני צדדים — בטל טופס הסכמה"
+              : "רישיון זמני / אין צד אחורי — דרוש טופס הסכמה"}
+          </button>
+        )}
       </div>
+
+      {consentFormUrl && !item.done && (
+        <a
+          href={consentFormUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="shrink-0 text-xs font-medium text-blue-600 hover:underline"
+        >
+          טופס ממולא לחתימה ↗
+        </a>
+      )}
 
       {docUrl && (
         <a

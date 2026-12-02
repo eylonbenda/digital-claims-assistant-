@@ -1,5 +1,5 @@
 import { createServiceClient } from "@/lib/supabase/service";
-import { computeChecklist, chaseItemLabels, missingLateDocItems, satisfiedDocTypes } from "@/lib/claims/checklist";
+import { claimFlags, computeChecklist, chaseItemLabels, missingLateDocItems, satisfiedDocTypes } from "@/lib/claims/checklist";
 import { formFacts, isRepairPriced } from "@/lib/forms/kinds";
 import { effectiveClaimData, type ClaimSummaryJson } from "@/lib/formfill/effective";
 import type { Brief } from "@/lib/brief/brief";
@@ -86,15 +86,16 @@ export async function loadQueue(
         formKindsBy.get(c.id) ?? [],
         isRepairPriced(effectiveClaimData(c.summary_json as ClaimSummaryJson)),
       );
+      const flags = claimFlags(c);
       const checklist = computeChecklist(
         c.claim_type,
-        new Set([...satisfiedDocTypes(docs, c.created_at as string), ...facts.generatedDocTypes]),
+        new Set([
+          ...satisfiedDocTypes(docs, c.created_at as string, flags.licence_one_side),
+          ...facts.generatedDocTypes,
+        ]),
         facts.hasAccidentNotice,
         (c.checklist_state as Record<string, boolean> | null) ?? {},
-        {
-          theft: !!c.theft, lien: !!c.lien, business_use: !!c.business_use,
-          policy_activated: !!c.policy_activated, garage_network_rider: !!c.garage_network_rider, no_repair: !!c.no_repair,
-        },
+        flags,
         undefined,
         c.created_at as string,
       );

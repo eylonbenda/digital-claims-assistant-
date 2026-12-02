@@ -34,6 +34,7 @@ const CLIENT_COPY: Record<string, Partial<FollowupField>> = {
   repair_receipt: { label: "קבלה על תשלום התיקון", hint: "בנוסף לחשבונית — " + FROM_GARAGE },
   bank_details: { hint: "צילום צ'ק מבוטל או אישור ניהול חשבון" },
   keys: { label: "צילום מפתחות הרכב" },
+  info_consent: { hint: "הטופס חתום ע\"י הנהג/ת — צילום או סריקה" },
 };
 
 // Label for any client-uploadable type: the client copy, else the first checklist

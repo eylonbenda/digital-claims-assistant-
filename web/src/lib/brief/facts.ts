@@ -1,4 +1,4 @@
-import { computeChecklist } from "@/lib/claims/checklist";
+import { computeChecklist, type ClaimFlags } from "@/lib/claims/checklist";
 import { scoreClaim } from "./score";
 
 const DAY_MS = 86_400_000;
@@ -16,7 +16,7 @@ export type BriefClaimRow = {
   created_at: string; submitted_at: string | null;
   checklist_state: Record<string, boolean> | null;
   analysis_summary: string | null;
-  flags: { theft: boolean; lien: boolean; business_use: boolean; policy_activated: boolean; garage_network_rider: boolean; no_repair: boolean };
+  flags: ClaimFlags;
 };
 
 export type BriefTaskRow = { title: string; due_at: string | null };

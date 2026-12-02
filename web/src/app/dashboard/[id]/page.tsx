@@ -4,7 +4,7 @@ import { notFound, redirect } from "next/navigation";
 import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { chaseableLabels, readinessCount } from "@/lib/claims/checklist";
+import { chaseableLabels, licenceOneSide, readinessCount } from "@/lib/claims/checklist";
 import { classifyFromClaimData } from "@/lib/claims/classify";
 import {
   needsAnalysis,
@@ -23,6 +23,7 @@ import { demandAddressee } from "@/lib/demand/inputs";
 import { INSURER_DIRECTORY, claimsAddress } from "@/lib/submission/directory";
 import ChecklistPanel from "./ChecklistPanel";
 import NoRepairToggle from "./NoRepairToggle";
+import { consentTemplateFor } from "@/lib/formfill/consent";
 import AgentDocUpload from "./AgentDocUpload";
 import DocDropZone from "./DocDropZone";
 import AmountsCard from "./AmountsCard";
@@ -40,6 +41,7 @@ import { deleteBlocker } from "@/lib/claims/delete";
 import { loadQueue } from "@/lib/outbound/load";
 import { isRepairPriced, FORM_KIND } from "@/lib/forms/kinds";
 import { buildSubmission, type SubmissionSource } from "@/lib/submission/build";
+import { otherDocuments } from "@/lib/submission/compose";
 import SubmissionPanel, { type SubmissionView } from "./SubmissionPanel";
 import ClaimTimeline from "./ClaimTimeline";
 import type { TimelineEvent } from "@/lib/email/timeline";
@@ -285,6 +287,12 @@ export default async function ClaimDetailPage({
     .order("uploaded_at", { ascending: false });
   const demandFormRows = (formRows ?? []).filter((r) => r.kind === FORM_KIND.demand);
   const checklistState = ((claim as Record<string, unknown>).checklist_state as Record<string, boolean> | null) ?? {};
+  const oneSidedLicence = licenceOneSide(claim.summary_json, checklistState);
+  const consentFormAvailable = !!consentTemplateFor({
+    claimType: claim.claim_type,
+    policyInsurer: claim.policy_insurer,
+    tpInsurer: tpRows?.[0]?.insurer ?? null,
+  });
   const { checklist: checklistItems, submission } = buildSubmission({
     claim: claim as unknown as SubmissionSource["claim"],
     docs: (rows ?? []).map((r) => ({ type: r.type as string, storage_path: r.storage_path })),
@@ -407,10 +415,17 @@ export default async function ClaimDetailPage({
           recipient: submission.recipient,
           subject: submission.subject,
           body: submission.body,
+          bodyParts: submission.bodyParts,
           attachments: submission.attachments.map((a) => ({
             label: a.label,
             url: urlByPath.get(a.storagePath) ?? null,
+            path: a.storagePath,
           })),
+          // The claim's files outside the default packet — the clerk can add them.
+          otherDocs: otherDocuments(
+            (rows ?? []).map((r) => ({ id: r.id as string, type: r.type as string, storage_path: r.storage_path })),
+            new Set(submission.attachments.map((a) => a.storagePath)),
+          ).map((d) => ({ id: d.id, label: d.label, url: urlByPath.get(d.storagePath) ?? null, path: d.storagePath })),
         }
       : null;
 
@@ -700,6 +715,8 @@ export default async function ClaimDetailPage({
                 initialItems={checklistItems}
                 docUrls={docUrlByType}
                 docCounts={docCountByType}
+                licenceOneSide={oneSidedLicence}
+                consentFormAvailable={consentFormAvailable}
                 view="core"
               />
 
@@ -709,6 +726,8 @@ export default async function ClaimDetailPage({
                 initialItems={checklistItems}
                 docUrls={docUrlByType}
                 docCounts={docCountByType}
+                licenceOneSide={oneSidedLicence}
+                consentFormAvailable={consentFormAvailable}
                 view="rest"
               />
 

@@ -3,6 +3,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { runEngine } from "@/lib/tasks/runner";
 import { planConfirm } from "@/lib/submission/confirm";
 import { buildSubmission, loadSubmissionSource } from "@/lib/submission/build";
+import { otherDocuments } from "@/lib/submission/compose";
 import { effectiveHandling } from "@/lib/handling/effective";
 import { downloadClaimFiles } from "@/lib/email/claim-files";
 import { emailConfig } from "@/lib/email/config";
@@ -18,12 +19,14 @@ const ALREADY_SENT = "התביעה כבר סומנה כנשלחה";
 export const maxDuration = 60;
 
 // POST /api/claims/[id]/submission/send
-// Body: { recipient: string, insurerKey?: string, confirmed: true, body?: string }
+// Body: { recipient: string, insurerKey?: string, confirmed: true, body?: string,
+//         exclude?: string[], extraDocumentIds?: string[] }
 // Sends the claim packet to the insurer from the business's system address, with
 // the business's claims mailbox in copy, then marks the claim sent exactly as the
 // manual confirm route does. The message is rebuilt here from the database — the
 // client supplies the recipient it confirmed and, when the clerk edited it, the
-// text. Subject and attachments are never the client's.
+// text and its changes to the file list (each checked against the claim). The
+// subject is never the client's.
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -49,6 +52,15 @@ export async function POST(
     return Response.json({ error: "body must be a string" }, { status: 400 });
   }
   const editedBody: string | undefined = body.body;
+  // The clerk's changes to the packet: default files left out (by storage path) and
+  // other files of the claim added (by document id). Both are checked against the
+  // claim below — a list that no longer matches is refused, never silently adjusted.
+  const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+  if (("exclude" in body && !strings(body.exclude)) || ("extraDocumentIds" in body && !strings(body.extraDocumentIds))) {
+    return Response.json({ error: "exclude and extraDocumentIds must be string arrays" }, { status: 400 });
+  }
+  const exclude: string[] = [...new Set((body.exclude as string[] | undefined) ?? [])];
+  const extraIds: string[] = [...new Set((body.extraDocumentIds as string[] | undefined) ?? [])];
   const insurerKey = typeof body.insurerKey === "string" && body.insurerKey ? body.insurerKey : undefined;
 
   // RLS-scoped: a claim of another business reads as missing.
@@ -63,7 +75,28 @@ export async function POST(
   // A failed read here is migration 013 not applied: the feature is off, not broken.
   if (meErr || !me) return Response.json({ error: "email not configured" }, { status: 503 });
 
-  const { submission } = buildSubmission(src);
+  // The default packet first: the clerk's changes are only valid against it.
+  const defaults = buildSubmission(src).submission;
+  let submission = defaults;
+  if (defaults && (exclude.length || extraIds.length)) {
+    const defaultPaths = new Set(defaults.attachments.map((a) => a.storagePath));
+    if (!exclude.every((p) => defaultPaths.has(p))) {
+      return Response.json({ error: EMAIL_COPY.attachmentsChanged }, { status: 409 });
+    }
+    const claimDocs = src.docs.flatMap((d) => (d.id ? [{ id: d.id, type: d.type, storage_path: d.storage_path }] : []));
+    const others = new Map(otherDocuments(claimDocs, defaultPaths).map((d) => [d.id, d]));
+    const extras: { label: string; storagePath: string }[] = [];
+    for (const docId of extraIds) {
+      const other = others.get(docId);
+      if (other) extras.push({ label: other.label, storagePath: other.storagePath });
+      // Already in the default packet (auto-filed under a checklist type since the
+      // panel rendered): nothing to add. Anything else is not this claim's file.
+      else if (!claimDocs.some((d) => d.id === docId)) {
+        return Response.json({ error: EMAIL_COPY.documentNotOnClaim }, { status: 400 });
+      }
+    }
+    submission = buildSubmission(src, { exclude, extras }).submission;
+  }
   const business = {
     name: (me.name as string | null) ?? null,
     claimsMailbox: (me.claims_mailbox as string | null) ?? null,

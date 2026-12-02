@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { TP_LICENCE_FROM, computeChecklist, readinessCount, chaseableLabels, chaseItemLabels, chaseItems, clientRequestedItems, missingLateDocItems, satisfiedDocTypes, type ClaimFlags } from "./checklist";
+import { TP_LICENCE_FROM, computeChecklist, readinessCount, chaseableLabels, chaseItemLabels, chaseItems, clientRequestedItems, missingLateDocItems, satisfiedDocTypes, claimFlags, licenceOneSide, type ClaimFlags } from "./checklist";
 
 const NO_FLAGS: ClaimFlags = {
   theft: false, lien: false, business_use: false,
-  policy_activated: false, garage_network_rider: false, no_repair: false,
+  policy_activated: false, garage_network_rider: false, licence_one_side: false, no_repair: false,
 };
 
 function ownPolicy(over: Partial<ClaimFlags> = {}) {
@@ -274,6 +274,58 @@ describe("readinessCount", () => {
   });
 });
 
+describe("one-sided licence (temporary / no back)", () => {
+  const NEW = "2026-12-01T00:00:00Z";
+  const one = [{ type: "drivers_license" }];
+
+  it("a single licence image satisfies the licence only when the flag is on", () => {
+    expect(satisfiedDocTypes(one, NEW).has("drivers_license")).toBe(false);
+    expect(satisfiedDocTypes(one, NEW, true).has("drivers_license")).toBe(true);
+  });
+
+  it("adds a blocking consent form right after the licence on own_policy", () => {
+    const items = ownPolicy({ licence_one_side: true });
+    const at = items.findIndex((i) => i.key === "drivers_license");
+    expect(items[at + 1].key).toBe("info_consent");
+    expect(items[at + 1]).toMatchObject({ mandatory: true, blocking: true, section: "base", done: false });
+    expect(chaseItemLabels(items)).toContain(items[at + 1].label);
+  });
+
+  it("lists no consent form on own_policy without the flag", () => {
+    expect(ownPolicy().map((i) => i.key)).not.toContain("info_consent");
+  });
+
+  it("the consent takes the licence's standing on a third-party track, once, and is still chased", () => {
+    const items = computeChecklist("third_party_report", new Set(), false, {}, { ...NO_FLAGS, licence_one_side: true }, new Set(), NEW);
+    const consent = items.filter((i) => i.key === "info_consent");
+    expect(consent).toHaveLength(1);
+    expect(consent[0]).toMatchObject({ mandatory: true, blocking: false, section: "base" });
+    expect(chaseItemLabels(items)).toContain(consent[0].label);
+  });
+
+  it("adds nothing where the track does not list the licence", () => {
+    // Third-party claims opened before TP_LICENCE_FROM have no licence item.
+    const items = computeChecklist("third_party_settlement", new Set(), false, {}, { ...NO_FLAGS, licence_one_side: true }, new Set(), "2026-10-01T00:00:00Z");
+    expect(items.map((i) => i.key)).not.toContain("info_consent");
+  });
+
+  it("is done once the consent is uploaded", () => {
+    const items = computeChecklist("own_policy", new Set(["drivers_license", "info_consent"]), false, {}, { ...NO_FLAGS, licence_one_side: true });
+    expect(blockingKeys(items)).not.toContain("info_consent");
+    expect(blockingKeys(items)).not.toContain("drivers_license");
+  });
+
+  it("derives the flag from the wizard answer, with the agent's answer winning either way", () => {
+    const wizardYes = { collected: { licenceOneSide: true } };
+    expect(licenceOneSide(wizardYes, {})).toBe(true);
+    expect(licenceOneSide(wizardYes, null)).toBe(true);
+    expect(licenceOneSide(wizardYes, { licence_one_side: false })).toBe(false);
+    expect(licenceOneSide({ collected: {} }, { licence_one_side: true })).toBe(true);
+    expect(licenceOneSide(null, null)).toBe(false);
+    expect(claimFlags({ theft: true, summary_json: wizardYes })).toMatchObject({ theft: true, lien: false, licence_one_side: true });
+  });
+});
+
 describe("no_repair (דו\"ח גלובלי)", () => {
   const REPAIR = ["garage_invoice", "repair_receipt", "car_at_garage"];
   const keys = (items: { key: string }[]) => items.map((i) => i.key);
@@ -286,6 +338,11 @@ describe("no_repair (דו\"ח גלובלי)", () => {
     for (const keep of ["appraiser_report", "assessor_fee_invoice", "assessor_fee_receipt", "demand_form", "bank_details", "no_claim_confirmation"]) {
       expect(k).toContain(keep);
     }
+  });
+
+  it("claimFlags reads the no_repair column", () => {
+    expect(claimFlags({ no_repair: true }).no_repair).toBe(true);
+    expect(claimFlags({}).no_repair).toBe(false);
   });
 
   it("is ignored on other tracks", () => {
