@@ -35,6 +35,11 @@ vi.mock("@/lib/observability/report", () => ({
   reportError,
 }));
 vi.mock("@/lib/email/business-reply-apply", () => ({ markCompletionsFromBusinessReply }));
+// after() needs a request scope; here it only records the callback.
+const after = vi.fn();
+const runEmailProposal = vi.fn();
+vi.mock("next/server", () => ({ after }));
+vi.mock("@/lib/email/propose-run", () => ({ runEmailProposal }));
 
 async function post(body: unknown = { claim_id: "c1" }) {
   const { POST } = await import("./route");
@@ -79,6 +84,22 @@ describe("POST /api/emails/[id]/assign", () => {
   it("answers 409 for a message that is already on a claim", async () => {
     visible.claim_emails = { id: "e1", claim_id: "other" };
     expect((await post()).status).toBe(409);
+  });
+
+  it("schedules the AI proposal for the filed message after the response", async () => {
+    after.mockClear();
+    runEmailProposal.mockReset();
+    expect((await post()).status).toBe(200);
+    expect(after).toHaveBeenCalledTimes(1);
+    await after.mock.calls[0][0]();
+    expect(runEmailProposal.mock.calls[0][1]).toEqual({ claimId: "c1", emailId: "e1" });
+  });
+
+  it("schedules nothing when the filing lost the race", async () => {
+    after.mockClear();
+    writeResult = { error: null, count: 0 };
+    expect((await post()).status).toBe(409);
+    expect(after).not.toHaveBeenCalled();
   });
 
   it("files the message on the claim as a manual match", async () => {
