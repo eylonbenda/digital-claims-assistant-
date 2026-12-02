@@ -53,6 +53,11 @@ export async function PATCH(
     revert: body.revert === true,
     note: typeof body.note === "string" ? body.note : undefined,
     lawyer: body.lawyer,
+    // Applied from an AI email proposal (spec 2026-12-02): recorded for the acceptance rate.
+    proposal:
+      body.proposal && typeof body.proposal.email_id === "string" && typeof body.proposal.edited === "boolean"
+        ? { emailId: body.proposal.email_id, edited: body.proposal.edited }
+        : undefined,
     current: {
       handling_status: (claim.handling_status as string | null) ?? null,
       checklist_state: (claim.checklist_state as Record<string, boolean> | null) ?? {},
