@@ -126,6 +126,35 @@ No extra writes. Acceptance is derived by comparing the proposal event with what
 
 Whether the pre-filled fields were edited is decided **in the dialog**, by comparing what is submitted with the proposal. The dialog sends `proposal: { email_id, edited: boolean }` to `PATCH /api/claims/[id]/handling`. The route passes it to `planHandlingUpdate`, which adds it to the `handling_changed` payload. That is a small change to the dialog, the route and the planner. Amount edits go through the separate `/amounts` call, so they count toward `edited` on the client side. A small query (documented in the spec PR or `docs/`) gives the rate per business. This is the gate for any later auto-apply, as the skip rate is for outbound.
 
+Acceptance per business. It uses the **latest** analysis of each email; an email re-analyzed after a status change has one event per `from_status`, so counting every event would double-count:
+
+```sql
+with latest as (
+  select distinct on (ev.payload_json->>'email_id')
+         ev.claim_id, (ev.payload_json->>'email_id')::uuid as email_id,
+         ev.payload_json->'proposal'->>'target' as target
+  from claim_events ev
+  where ev.type = 'insurer_email_analyzed'
+  order by ev.payload_json->>'email_id', ev.created_at desc
+)
+select c.agent_id,
+       count(*) filter (where e.handled_as = l.target) as accepted,
+       count(*) filter (where e.handled_as is not null and e.handled_as <> l.target and l.target <> 'unclear') as overridden,
+       count(*) filter (where l.target = 'unclear') as abstained,
+       count(*) filter (where e.handled_as is null) as still_pending
+from latest l
+join claim_emails e on e.id = l.email_id
+join claims c on c.id = l.claim_id
+group by c.agent_id;
+```
+
+Edits: `handling_changed` events with `payload_json->'proposal'->>'edited' = 'true'` (the clerk changed the pre-filled fields before applying).
+
+### Delta from the plan (as built)
+
+- **No `lawyer` field.** `legal` and `appeal` are never proposed (`PROPOSABLE` = `docs_requested`, `approved_awaiting_payment`, `partial_paid`, `paid`, `rejected`); a lawyer's details or an appeal are the clerk's call, not something an insurer email states reliably.
+- Output field names as built: `summary` (not `summary_he`) and `sourceLines` (the body lines the proposal relies on, instead of per-field evidence). Code: `web/src/lib/email/proposal.ts`, `web/src/lib/ai/email-proposal.ts`, `web/src/lib/email/propose-run.ts`, `web/src/lib/email/proposal-view.ts`.
+
 ### Feature flag and privacy
 
 - `INSURER_EMAIL_AI=1` enables the trigger. Off by default; on in Preview/dev.
