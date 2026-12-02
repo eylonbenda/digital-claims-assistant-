@@ -23,6 +23,16 @@ const FLAG_COMBOS: ClaimFlags[] = Array.from({ length: 1 << FLAG_KEYS.length }, 
 const types = (claimType: string | null, flags: Partial<ClaimFlags> = {}, have: string[] = []) =>
   followupFields(claimType, { ...NO_FLAGS, ...flags }, new Set(have)).map((f) => f.type);
 
+describe("one-sided licence", () => {
+  const licenceHint = (flags: Partial<ClaimFlags>) =>
+    followupFields("own_policy", { ...NO_FLAGS, ...flags }).find((f) => f.type === "drivers_license")?.hint;
+
+  it("asks for both sides normally and for one side when the licence has only one", () => {
+    expect(licenceHint({})).toBe("צד קדמי וצד אחורי");
+    expect(licenceHint({ licence_one_side: true })).toBe("צד אחד מספיק — רישיון זמני / ללא צד אחורי");
+  });
+});
+
 describe("followupFields covers every chased document", () => {
   it.each(TRACKS)("%s: every doc any chase message can ask for is on the link and accepted by the route", (track) => {
     for (const flags of FLAG_COMBOS) {
