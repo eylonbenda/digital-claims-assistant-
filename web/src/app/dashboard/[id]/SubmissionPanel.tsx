@@ -84,6 +84,7 @@ export default function SubmissionPanel({
   const [recipient, setRecipient] = useState(submission.recipient ?? "");
   const [demand, setDemand] = useState(demandDefault != null ? String(demandDefault) : "");
   const [asking, setAsking] = useState(false);
+  const [askingOutside, setAskingOutside] = useState(false);
   const [confirming, setConfirming] = useState(false); // the direct send's confirm step
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -168,28 +169,31 @@ export default function SubmissionPanel({
     startTransition(() => router.refresh());
   }
 
-  async function confirmSent() {
+  async function confirmSent(outsideApp = false) {
     setBusy(true);
     setError(null);
     if (!(await saveDemand())) {
       setBusy(false);
       setAsking(false);
+      setAskingOutside(false);
       return;
     }
     const res = await fetch(`/api/claims/${claimId}/submission`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        recipient: recipient.trim(),
-        subject: submission.subject,
+        ...(outsideApp
+          ? { outsideApp: true }
+          : { recipient: recipient.trim(), subject: submission.subject }),
         ...(insurerKey ? { insurerKey } : {}),
       }),
-    });
-    if (!res.ok) {
-      const data = await res.json().catch(() => null);
+    }).catch(() => null);
+    if (!res?.ok) {
+      const data = await res?.json().catch(() => null);
       setError(data?.error ?? "השמירה נכשלה — נסו שוב");
       setBusy(false);
       setAsking(false);
+      setAskingOutside(false);
       return;
     }
     startTransition(() => router.refresh());
@@ -208,7 +212,7 @@ export default function SubmissionPanel({
         </span>
         <button
           type="button"
-          onClick={confirmSent}
+          onClick={() => confirmSent()}
           disabled={busy}
           className="rounded-lg bg-teal-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-teal-700 disabled:opacity-50"
         >
@@ -234,6 +238,48 @@ export default function SubmissionPanel({
         {C.confirm}
       </button>
     );
+
+  // The claim reached the insurer some other way: mark it sent, no email, no recipient.
+  const outsideConfirm = askingOutside ? (
+    <div className="space-y-2 rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2">
+      <p className="text-sm font-medium text-zinc-900">{C.outsideAsk}</p>
+      <p className="text-xs text-zinc-500">{C.outsideHint}</p>
+      {incomplete && (
+        <p className="text-xs text-amber-800">
+          {C.missingAsk} ({missingList})
+        </p>
+      )}
+      <div className="flex items-center gap-3">
+        <button
+          type="button"
+          onClick={() => confirmSent(true)}
+          disabled={busy}
+          className="rounded-lg bg-teal-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-teal-700 disabled:opacity-50"
+        >
+          {C.outsideYes}
+        </button>
+        <button
+          type="button"
+          onClick={() => setAskingOutside(false)}
+          disabled={busy}
+          className="rounded-lg px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-100"
+        >
+          {C.confirmNo}
+        </button>
+      </div>
+    </div>
+  ) : (
+    <button
+      type="button"
+      onClick={() => {
+        setError(null);
+        setAskingOutside(true);
+      }}
+      className="block text-sm font-medium text-teal-700 underline-offset-2 hover:underline"
+    >
+      {C.outsideLink}
+    </button>
+  );
 
   return (
     <section className="rounded-2xl border border-teal-200 bg-white p-5">
@@ -457,9 +503,13 @@ export default function SubmissionPanel({
                 {manualConfirm}
               </div>
             </details>
+            {outsideConfirm}
           </>
         ) : (
-          manualConfirm
+          <>
+            {manualConfirm}
+            {outsideConfirm}
+          </>
         )}
       </div>
     </section>

@@ -25,6 +25,13 @@ export const SUBMISSION_COPY = {
   missingAsk: "לשלוח בלי המסמכים החסרים?",
   confirmYesAnyway: "כן — סמן כנשלח בכל זאת",
   sendAnyway: "שליחה בכל זאת",
+  // The claim reached the insurer some other way (phone, portal, the client's agent):
+  // mark it sent with no email and no recipient.
+  outsideLink: "התיק טופל מול המבטחת מחוץ למערכת?",
+  outsideAsk: "לסמן את התיק כנשלח בלי לשלוח מייל?",
+  outsideHint: "לא יישלח מייל ולא יירשם נמען. אחר כך אפשר לעדכן סטטוס — למשל ״אושרה — ממתין לתשלום״.",
+  outsideYes: "כן — סמן כנשלח",
+  outsideNote: "טופל מחוץ למערכת",
   demandLabel: "סכום הדרישה (₪) — רשות",
   demandHint: "משמש את עמוד הסקירה. אפשר להשלים גם אחר כך מעמוד התיק.",
 } as const;
