@@ -21,6 +21,7 @@ export default function FollowupUpload({
   existingCounts,
   handlerName,
   fields,
+  consentFormUrl,
 }: {
   token: string;
   existingCounts: Record<string, number>;
@@ -29,6 +30,8 @@ export default function FollowupUpload({
   // From followupFields on the server: the still-missing documents a chase message
   // can ask for, so every requested item has somewhere to go.
   fields: FollowupField[];
+  // The pre-filled consent form to sign, when this claim's insurer has one mapped.
+  consentFormUrl?: string | null;
 }) {
   const [docs, setDocs] = useState<LocalDoc[]>([]);
 
@@ -86,6 +89,7 @@ export default function FollowupUpload({
             key={f.type}
             label={f.label}
             hint={f.hint}
+            download={f.type === "info_consent" && consentFormUrl ? { url: consentFormUrl, label: "הורדת הטופס הממולא לחתימה" } : undefined}
             type={f.type}
             multiple={f.multiple}
             docs={docs}
@@ -104,9 +108,11 @@ function DocField({
   multiple,
   docs,
   onPick,
+  download,
 }: {
   label: string;
   hint?: string;
+  download?: { url: string; label: string };
   type: DocType;
   multiple?: boolean;
   docs: LocalDoc[];
@@ -136,6 +142,16 @@ function DocField({
         </label>
       </div>
       {hint && <p className="mt-1 text-xs text-zinc-500">{hint}</p>}
+      {download && (
+        <a
+          href={download.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="mt-2 inline-block text-sm font-medium text-blue-700 underline"
+        >
+          {download.label}
+        </a>
+      )}
       {mine.length > 0 && (
         <ul className="mt-2 space-y-1">
           {mine.map((d) => (

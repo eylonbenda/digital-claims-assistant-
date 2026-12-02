@@ -23,6 +23,8 @@ type Props = {
   docCounts?: Record<string, number>;
   // The claim runs on a one-sided licence (temporary / no back) — see ClaimFlags.
   licenceOneSide?: boolean;
+  // A pre-filled consent form exists for this claim's insurer (formfill/consent.ts).
+  consentFormAvailable?: boolean;
   // "core": the mandatory base documents, as one plain card.
   // "rest": every other document, folded behind a disclosure.
   // "milestones": the milestone ticks, folded behind their own disclosure.
@@ -39,7 +41,7 @@ function viewOf(item: ComputedItem): Props["view"] {
   return item.section === "base" && item.mandatory ? "core" : "rest";
 }
 
-export default function ChecklistPanel({ claimId, claimType, initialItems, docUrls = {}, docCounts = {}, licenceOneSide = false, view }: Props) {
+export default function ChecklistPanel({ claimId, claimType, initialItems, docUrls = {}, docCounts = {}, licenceOneSide = false, consentFormAvailable = false, view }: Props) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   // Local optimistic state for milestone toggles only
@@ -73,7 +75,7 @@ export default function ChecklistPanel({ claimId, claimType, initialItems, docUr
     });
     startTransition(() => router.refresh());
   }
-  const licence = { oneSide: licenceOneSide, onChange: setLicenceOneSide };
+  const licence = { oneSide: licenceOneSide, onChange: setLicenceOneSide, consentFormAvailable };
 
   if (view === "core") {
     // Unclassified: the document list depends on the track, and the classification
@@ -190,6 +192,11 @@ function SectionGroup({
             onToggle={onToggle}
             claimId={claimId}
             licence={item.key === "drivers_license" ? licence : undefined}
+            consentFormUrl={
+              item.key === "info_consent" && licence.oneSide && licence.consentFormAvailable
+                ? `/api/claims/${claimId}/consent-form`
+                : undefined
+            }
             uploadedCount={item.docType ? (docCounts[item.docType] ?? 0) : 0}
             docUrl={
               item.kind === "doc" && item.done && item.docType
@@ -203,7 +210,7 @@ function SectionGroup({
   );
 }
 
-type LicenceControl = { oneSide: boolean; onChange: (next: boolean) => void };
+type LicenceControl = { oneSide: boolean; onChange: (next: boolean) => void; consentFormAvailable: boolean };
 
 function ChecklistRow({
   item,
@@ -213,6 +220,7 @@ function ChecklistRow({
   claimId,
   uploadedCount,
   licence,
+  consentFormUrl,
 }: {
   item: ComputedItem;
   isPending: boolean;
@@ -222,6 +230,8 @@ function ChecklistRow({
   uploadedCount: number;
   // Only on the driving-licence row.
   licence?: LicenceControl;
+  // Only on the consent row, while the form is still to be signed.
+  consentFormUrl?: string;
 }) {
   // A missing document the agent is allowed to upload gets its own upload button.
   const canUpload =
@@ -303,6 +313,17 @@ function ChecklistRow({
           </button>
         )}
       </div>
+
+      {consentFormUrl && !item.done && (
+        <a
+          href={consentFormUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="shrink-0 text-xs font-medium text-blue-600 hover:underline"
+        >
+          טופס ממולא לחתימה ↗
+        </a>
+      )}
 
       {docUrl && (
         <a

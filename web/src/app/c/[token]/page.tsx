@@ -2,6 +2,7 @@ import CollectionWizard from "@/components/collection/CollectionWizard";
 import FollowupUpload from "@/components/collection/FollowupUpload";
 import { createServiceClient } from "@/lib/supabase/service";
 import { claimFlags, satisfiedDocTypes } from "@/lib/claims/checklist";
+import { consentTemplateFor } from "@/lib/formfill/consent";
 import { followupFields } from "@/lib/collection/followup-fields";
 
 // The claim was submitted, but the client can still add documents until it's closed.
@@ -30,7 +31,7 @@ export default async function CollectPage({
     // agents(name) is the business handling this claim — an insurance agent or a
     // garage. Embedded via the claims.agent_id FK so the client screens can name
     // the real recipient instead of assuming "הסוכן".
-    .select("id, status, client_name, client_phone, summary_json, checklist_state, claim_type, created_at, theft, lien, business_use, policy_activated, garage_network_rider, agents(name)")
+    .select("id, status, client_name, client_phone, summary_json, checklist_state, claim_type, policy_insurer, created_at, theft, lien, business_use, policy_activated, garage_network_rider, agents(name)")
     .eq("access_token", token)
     .single();
 
@@ -74,11 +75,24 @@ export default async function CollectPage({
       existingCounts[d.type] = (existingCounts[d.type] ?? 0) + 1;
     }
     const flags = claimFlags(claim);
+    // Offer the pre-filled consent form only when the claim asks for it and this
+    // insurer's form is mapped — the same conditions the download route enforces.
+    let consentFormUrl: string | null = null;
+    if (flags.licence_one_side) {
+      const { data: tpRows } = await svc.from("third_parties").select("insurer").eq("claim_id", claim.id);
+      const mapped = consentTemplateFor({
+        claimType: claim.claim_type,
+        policyInsurer: claim.policy_insurer,
+        tpInsurer: tpRows?.[0]?.insurer ?? null,
+      });
+      if (mapped) consentFormUrl = `/api/claims/consent-form/${token}`;
+    }
     return (
       <FollowupUpload
         token={token}
         existingCounts={existingCounts}
         handlerName={handlerName}
+        consentFormUrl={consentFormUrl}
         fields={followupFields(
           claim.claim_type,
           flags,

@@ -28,6 +28,8 @@ const nextConfig: NextConfig = {
     "/api/claims/[id]/demand-form": ["./src/lib/formfill/assets/**"],
     "/api/claims/[id]/classify": ["./src/lib/formfill/assets/**"],
     "/api/claims/[id]/form-data": ["./src/lib/formfill/assets/**"],
+    "/api/claims/[id]/consent-form": ["./src/lib/formfill/assets/**"],
+    "/api/claims/consent-form/[token]": ["./src/lib/formfill/assets/**"],
   },
 };
 
