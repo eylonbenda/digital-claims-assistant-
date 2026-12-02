@@ -6,6 +6,7 @@ import { EMAIL_COPY as C } from "@/lib/email/copy";
 import { HANDLED_NONE, emailTargets } from "@/lib/email/pending";
 import { HANDLING_LABEL } from "@/lib/handling/copy";
 import type { HandlingStatus } from "@/lib/handling/types";
+import type { EmailProposal, EvidenceOnClaim } from "@/lib/email/proposal";
 import HandlingDialog, { type DialogEmail } from "./HandlingDialog";
 
 type Props = {
@@ -14,6 +15,9 @@ type Props = {
   effective: HandlingStatus;
   demandAmount?: number | null;
   paidSoFar?: number | null;
+  // The AI proposal for this email, when one is showable (spec 2026-12-02).
+  proposal?: EmailProposal;
+  evidenceOnClaim?: EvidenceOnClaim;
 };
 
 // The action row under an inbound email that still waits for the clerk: set the

@@ -31,6 +31,9 @@ export type EmailProposal = {
   sourceLines: string[];
 };
 
+/** Which evidence documents the claim already holds (paid/rejected need one). */
+export type EvidenceOnClaim = Record<"payment_notice" | "rejection_letter", boolean>;
+
 export type ProposalPayload = {
   email_id: string;
   from_status: HandlingStatus;
