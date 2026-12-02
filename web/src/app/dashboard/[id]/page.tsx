@@ -22,7 +22,7 @@ import DemandFormPanel from "./DemandFormPanel";
 import { demandAddressee } from "@/lib/demand/inputs";
 import { INSURER_DIRECTORY, claimsAddress } from "@/lib/submission/directory";
 import ChecklistPanel from "./ChecklistPanel";
-import { consentTemplateFor } from "@/lib/formfill/consent";
+import { consentFormReady } from "@/lib/formfill/consent";
 import AgentDocUpload from "./AgentDocUpload";
 import DocDropZone from "./DocDropZone";
 import AmountsCard from "./AmountsCard";
@@ -287,11 +287,14 @@ export default async function ClaimDetailPage({
   const demandFormRows = (formRows ?? []).filter((r) => r.kind === FORM_KIND.demand);
   const checklistState = ((claim as Record<string, unknown>).checklist_state as Record<string, boolean> | null) ?? {};
   const oneSidedLicence = licenceOneSide(claim.summary_json, checklistState);
-  const consentFormAvailable = !!consentTemplateFor({
-    claimType: claim.claim_type,
-    policyInsurer: claim.policy_insurer,
-    tpInsurer: tpRows?.[0]?.insurer ?? null,
-  });
+  const consentFormAvailable = consentFormReady(
+    {
+      claimType: claim.claim_type,
+      policyInsurer: claim.policy_insurer,
+      tpInsurer: tpRows?.[0]?.insurer ?? null,
+    },
+    claim.summary_json as ClaimSummaryJson,
+  );
   const { checklist: checklistItems, submission } = buildSubmission({
     claim: claim as unknown as SubmissionSource["claim"],
     docs: (rows ?? []).map((r) => ({ type: r.type as string, storage_path: r.storage_path })),

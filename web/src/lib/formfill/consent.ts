@@ -14,6 +14,7 @@ import { fillForm, type Template } from "./engine";
 import type { ClaimData } from "./types";
 import { INSURERS } from "@/lib/collection/claim-state";
 import { toILDate } from "@/lib/dates";
+import { effectiveClaimData, type ClaimSummaryJson } from "./effective";
 
 // Coordinates from .pdfwork/coords.mjs on the source PDF (A4, 595x842, origin
 // bottom-left). Source forms: docs/accidentStatementPdf/consent/.
@@ -148,6 +149,17 @@ export function consentInsurerKey(claim: {
 export function consentTemplateFor(claim: Parameters<typeof consentInsurerKey>[0]): Template | null {
   const key = consentInsurerKey(claim);
   return (key && consentTemplates[key]) || null;
+}
+
+// Whether a download link may be offered: the insurer's form is mapped AND the claim
+// has data to fill it with. Both download routes refuse without either, so every
+// place that shows the link asks this instead of consentTemplateFor alone — a claim
+// with no wizard submission would otherwise get a link that leads to an error.
+export function consentFormReady(
+  claim: Parameters<typeof consentInsurerKey>[0],
+  summary: ClaimSummaryJson,
+): boolean {
+  return !!consentTemplateFor(claim) && !!effectiveClaimData(summary);
 }
 
 type Person = { first_name?: string; last_name?: string; id_number?: string };
