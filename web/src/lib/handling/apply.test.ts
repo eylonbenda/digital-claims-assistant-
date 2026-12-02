@@ -215,3 +215,16 @@ describe("planHandlingUpdate — follow-up task per status", () => {
     expect(r.completeTemplateTasks).toBe(true);
   });
 });
+
+describe("planHandlingUpdate — proposal outcome", () => {
+  test("proposal outcome lands in the handling_changed payload", () => {
+    const r = planHandlingUpdate({ ...base(), to: "docs_requested", note: "x", proposal: { emailId: "e1", edited: false } });
+    if ("error" in r) throw new Error(r.error);
+    expect(r.event.payload.proposal).toEqual({ email_id: "e1", edited: false });
+  });
+  test("no proposal → no proposal key", () => {
+    const r = planHandlingUpdate({ ...base(), to: "docs_requested", note: "x" });
+    if ("error" in r) throw new Error(r.error);
+    expect("proposal" in r.event.payload).toBe(false);
+  });
+});

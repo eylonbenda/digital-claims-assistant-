@@ -1,4 +1,6 @@
+import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { runEmailProposal } from "@/lib/email/propose-run";
 import { createServiceClient } from "@/lib/supabase/service";
 import { reportError, serverError } from "@/lib/observability/report";
 import { markCompletionsFromBusinessReply } from "@/lib/email/business-reply-apply";
@@ -10,6 +12,9 @@ import { canUnassign } from "@/lib/email/pending";
 // Files an unmatched inbound message on one of the business's claims. Both ids are
 // probed through the user's client, so RLS decides what this user may touch; the
 // write itself needs the service client (claim_emails has no update policy).
+// The after() email analysis is a model call — same budget as the other AI routes.
+export const maxDuration = 60;
+
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -55,6 +60,10 @@ export async function POST(
   } catch (err) {
     await reportError("/api/emails/[id]/assign", err, { emailId: id, claimId, step: "completions" });
   }
+
+  // The AI proposal for the clerk, now that the email is on a claim. After the
+  // response; runEmailProposal decides eligibility and never throws.
+  after(() => runEmailProposal(svc, { claimId, emailId: id }));
 
   return Response.json({ ok: true });
 }
