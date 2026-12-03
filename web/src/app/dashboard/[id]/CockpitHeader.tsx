@@ -34,6 +34,8 @@ export type CockpitHeaderProps = {
   // Recorded amounts, shown in the status dialog beside the payment field.
   demandAmount?: number | null;
   paidAmount?: number | null;
+  // The claim's insurer as a directory key — the status dialog's "another insurer" leaves it out.
+  currentInsurer?: string | null;
   // A claim opened by mistake can be removed until it is sent (lib/claims/delete.ts).
   canDelete: boolean;
   fileCount: number;
@@ -193,7 +195,9 @@ export default function CockpitHeader(p: CockpitHeaderProps) {
           effective={p.handlingEffective}
           demandAmount={p.demandAmount}
           paidSoFar={p.paidAmount}
+          currentInsurer={p.currentInsurer}
           onClose={() => setHandlingOpen(false)}
+          onRedirected={() => p.onNavigate("send")}
         />
       )}
     </section>

@@ -20,7 +20,7 @@ const ev = (type: TimelineEvent["type"], at: string, payload: TimelineEvent["pay
   type, created_at: at, payload_json: payload,
 });
 const kinds = (items: TimelineItem[]) =>
-  items.map((i) => (i.kind === "gap" ? `gap:${i.days}${i.waiting ? "w" : ""}` : i.kind === "status" ? `status:${i.to}` : `email:${i.email.direction}`));
+  items.map((i) => (i.kind === "gap" ? `gap:${i.days}${i.waiting ? "w" : ""}` : i.kind === "status" ? `status:${i.to}` : i.kind === "redirect" ? `redirect:${i.to}` : `email:${i.email.direction}`));
 
 describe("buildTimeline", () => {
   it("orders emails (given newest-first) and status events oldest to newest", () => {
@@ -162,5 +162,27 @@ describe("timelineKeys", () => {
     const keys = timelineKeys(items);
     expect(new Set(keys).size).toBe(keys.length);
     expect(keys.some((k) => k === "gap-end")).toBe(true);
+  });
+});
+
+describe("buildTimeline — insurer redirect", () => {
+  it("shows the move between insurers by label, after the wrong insurer's reply", () => {
+    const emails = [outbound(day(4)), mail({ received_at: day(2) })];
+    const events = [
+      ev("submission_confirmed", day(4)),
+      ev("insurer_redirected", day(1), { from_insurer: "hachshara", to_insurer: "shlomo", note: "לא מבוטח" }),
+    ];
+    const { items } = buildTimeline(emails, events, { now: NOW, claim: { handlingEffective: null, closed: false } });
+    expect(kinds(items)).toEqual(["email:outbound", "status:sent", "email:inbound", "redirect:שלמה"]);
+    const r = items.at(-1);
+    expect(r).toMatchObject({ kind: "redirect", from: "הכשרה", note: "לא מבוטח" });
+    expect(new Set(timelineKeys(items)).size).toBe(items.length);
+  });
+
+  it("drops a redirect event without a target insurer", () => {
+    const { items } = buildTimeline([], [ev("insurer_redirected", day(1), { from_insurer: "harel" })], {
+      now: NOW, claim: { handlingEffective: null, closed: false },
+    });
+    expect(items).toEqual([]);
   });
 });

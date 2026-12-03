@@ -3,6 +3,7 @@ import { reportError } from "@/lib/observability/report";
 import { runEngine } from "@/lib/tasks/runner";
 import type { ClaimType } from "@/lib/tasks/types";
 import type { HandlingPlan } from "./apply";
+import { HANDLED_REDIRECTED } from "@/lib/email/pending";
 
 export type HandlingClaim = {
   id: string;
@@ -66,7 +67,12 @@ export async function applyHandlingPlan(
   if (emailId) {
     const { error: handledErr } = await svc
       .from("claim_emails")
-      .update({ handled_at: new Date().toISOString(), handled_as: plan.update.handling_status })
+      .update({
+        handled_at: new Date().toISOString(),
+        // A redirect clears the status, so the email records the move itself.
+        handled_as:
+          plan.event.type === "insurer_redirected" ? HANDLED_REDIRECTED : plan.update.handling_status,
+      })
       .eq("id", emailId);
     if (handledErr) await reportError(where, handledErr, { claimId: id, step: "email_handled" });
   }

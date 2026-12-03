@@ -1,6 +1,6 @@
 # Status & Next Steps
 
-> **Session breadcrumb** — read this first when resuming. Last updated **2026-11-30**.
+> **Session breadcrumb** — read this first when resuming. Last updated **2026-12-03**.
 > Source of truth is still the individual docs; this is just "where we are + what's next" so a fresh session can pick up without a recap.
 
 ## How to resume
@@ -744,3 +744,16 @@ cd web ; npm run dev
   - Pure helpers live in `lib/email/compose-files.ts`.
 - Not verified in a browser: 019 wasn't applied in dev at build time.
 - Spec: [superpowers/specs/2026-11-30-compose-upload-replace-design.md](superpowers/specs/2026-11-30-compose-upload-replace-design.md), plan: [superpowers/plans/2026-11-30-compose-upload-replace.md](superpowers/plans/2026-11-30-compose-upload-replace.md).
+
+### Done since last sync (2026-12-03 — "שליחה למבטחת אחרת": resend a claim to the right insurer)
+- Pilot report: a claim went to הכשרה, which answered that the client isn't insured there. The clerk had filled a new form for שלמה, but couldn't send it. After a send, the "new email" recipient list is locked to addresses already on the claim, and "ביטול שליחה" was worded as a mistake-only undo.
+- `PATCH /api/claims/[id]/handling` now takes `{ redirect: { insurer }, note?, email_id? }`. It is allowed from `sent`/`docs_requested`/`rejected` (`REDIRECT_FROM`, `lib/handling/apply.ts`) and does the following:
+  - clears `handling_status`;
+  - swaps `policy_insurer` (own_policy) or `at_fault_insurer` (third-party tracks) to the new directory key;
+  - unticks the sent milestone and closes open `follow_up_*` tasks;
+  - logs a `claim_events` row `insurer_redirected` (`from`, `from_insurer`, `to_insurer`, `note`).
+  The send tab reopens addressed to the new insurer. Refused for an unknown insurer or the claim's current one.
+- UI: "שליחה למבטחת אחרת" in the status dialog, which jumps to the send tab after. Under a pending insurer email, a "לא מבוטח אצלם — שליחה למבטחת אחרת" button marks that email `handled_as='redirected'` ("טופל: הועבר למבטחת אחרת"). The correspondence timeline shows a "הועבר ממבטחת X למבטחת Y" chip.
+- The send panel warns when the attached accident-notice form was filled for another insurer (`Submission.formInsurer`, own_policy only, since third-party tracks attach the client's own insurer's form by design).
+- **No migration.** `handled_as` is free text. Unit-tested (planner + timeline + compose). Not verified in a browser.
+
