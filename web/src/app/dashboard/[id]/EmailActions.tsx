@@ -6,6 +6,7 @@ import { EMAIL_COPY as C } from "@/lib/email/copy";
 import { HANDLED_NONE, emailTargets } from "@/lib/email/pending";
 import { HANDLING_LABEL } from "@/lib/handling/copy";
 import type { HandlingStatus } from "@/lib/handling/types";
+import { REDIRECT_FROM } from "@/lib/handling/apply";
 import HandlingDialog, { type DialogEmail } from "./HandlingDialog";
 
 type Props = {
@@ -14,14 +15,15 @@ type Props = {
   effective: HandlingStatus;
   demandAmount?: number | null;
   paidSoFar?: number | null;
+  currentInsurer?: string | null;
 };
 
 // The action row under an inbound email that still waits for the clerk: set the
 // claim's status from it (the dialog files the email's attachment as evidence),
 // or say it changes nothing.
-export default function EmailActions({ claimId, email, effective, demandAmount, paidSoFar }: Props) {
+export default function EmailActions({ claimId, email, effective, demandAmount, paidSoFar, currentInsurer }: Props) {
   const router = useRouter();
-  const [target, setTarget] = useState<HandlingStatus | null>(null);
+  const [target, setTarget] = useState<HandlingStatus | "redirect" | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const targets = emailTargets(effective);
@@ -55,6 +57,15 @@ export default function EmailActions({ claimId, email, effective, demandAmount, 
           {HANDLING_LABEL[s]}
         </button>
       ))}
+      {REDIRECT_FROM.has(effective) && (
+        <button
+          type="button"
+          onClick={() => setTarget("redirect")}
+          className="rounded-full bg-white px-3 py-1 text-xs font-medium text-amber-700 ring-1 ring-inset ring-amber-300 hover:bg-amber-50"
+        >
+          {C.actionRedirect}
+        </button>
+      )}
       <button
         type="button"
         onClick={dismiss}
@@ -71,6 +82,7 @@ export default function EmailActions({ claimId, email, effective, demandAmount, 
           effective={effective}
           demandAmount={demandAmount}
           paidSoFar={paidSoFar}
+          currentInsurer={currentInsurer}
           initialTarget={target}
           email={email}
           onClose={() => setTarget(null)}

@@ -8,6 +8,7 @@ import { activeDocuments } from "@/lib/claims/active-documents";
 
 // PATCH /api/claims/[id]/handling
 // Body: { to: HandlingStatus, note?, lawyer?, email_id? } | { close: { reason, note? } }
+//     | { revert: true } | { redirect: { insurer }, note? } — wrong insurer, resend to another
 // email_id: the inbound email this transition answers — it is marked handled.
 // Evidence-gated handling transitions (spec: docs/superpowers/specs/2026-10-21-claim-handling-design.md).
 export async function PATCH(
@@ -25,10 +26,13 @@ export async function PATCH(
   const body = await request.json().catch(() => null);
   if (
     !body ||
-    (typeof body.to !== "string" && typeof body.close !== "object" && body.revert !== true)
+    (typeof body.to !== "string" &&
+      typeof body.close !== "object" &&
+      body.revert !== true &&
+      typeof body.redirect?.insurer !== "string")
   ) {
     return Response.json(
-      { error: "to (string), close (object) or revert (true) required" },
+      { error: "to (string), close (object), revert (true) or redirect ({ insurer }) required" },
       { status: 400 },
     );
   }
@@ -36,7 +40,7 @@ export async function PATCH(
   // RLS probe: auth-scoped select returns null if the agent doesn't own this claim.
   const { data: claim } = await supabase
     .from("claims")
-    .select("id, handling_status, checklist_state, claim_type, status, summary_json")
+    .select("id, handling_status, checklist_state, claim_type, status, summary_json, policy_insurer, at_fault_insurer")
     .eq("id", id)
     .single();
   if (!claim) return Response.json({ error: "not found" }, { status: 404 });
@@ -51,6 +55,7 @@ export async function PATCH(
     to: body.to,
     close: body.close,
     revert: body.revert === true,
+    redirect: typeof body.redirect?.insurer === "string" ? { insurer: body.redirect.insurer } : undefined,
     note: typeof body.note === "string" ? body.note : undefined,
     lawyer: body.lawyer,
     current: {
@@ -58,6 +63,8 @@ export async function PATCH(
       checklist_state: (claim.checklist_state as Record<string, boolean> | null) ?? {},
       claim_type: claim.claim_type as ClaimType,
       status: claim.status as string,
+      policy_insurer: (claim.policy_insurer as string | null) ?? null,
+      at_fault_insurer: (claim.at_fault_insurer as string | null) ?? null,
     },
     docs: (docs ?? []).map((d) => ({ type: d.type as string })),
     now: new Date(),
@@ -66,7 +73,7 @@ export async function PATCH(
 
   // The email this transition answers, if any — only one filed on this claim counts.
   let emailId: string | null = null;
-  if (typeof body.email_id === "string" && plan.event.type === "handling_changed") {
+  if (typeof body.email_id === "string" && (plan.event.type === "handling_changed" || plan.event.type === "insurer_redirected")) {
     const { data: email } = await supabase
       .from("claim_emails").select("id").eq("id", body.email_id).eq("claim_id", id).maybeSingle();
     emailId = (email?.id as string | undefined) ?? null;

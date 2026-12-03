@@ -361,3 +361,26 @@ describe("otherDocuments", () => {
     expect(others.map((d) => d.id)).toEqual(["d1"]);
   });
 });
+
+describe("composeSubmission — formInsurer", () => {
+  const forms = [{ insurer: "hachshara", storage_path: "c/1/form.pdf" }];
+  const own = { ...CLAIM, claimType: "own_policy" as const, policyInsurer: "shlomo" };
+
+  test("own_policy reports the insurer the attached form was filled for", () => {
+    const r = composeSubmission({ claim: own, checklist: [], docs: [], forms, demandForms: [] });
+    expect(r?.formInsurer).toBe("hachshara");
+  });
+
+  test("not reported when the clerk left the form out of the packet", () => {
+    const r = composeSubmission({
+      claim: own, checklist: [], docs: [], forms, demandForms: [],
+      selection: { exclude: ["c/1/form.pdf"], extras: [] },
+    });
+    expect(r?.formInsurer).toBeNull();
+  });
+
+  test("never on third-party tracks — their form is the client's own insurer's by design", () => {
+    const r = composeSubmission({ claim: CLAIM, checklist: [], docs: [], forms, demandForms: [] });
+    expect(r?.formInsurer).toBeNull();
+  });
+});

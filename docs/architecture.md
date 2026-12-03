@@ -167,7 +167,7 @@ claim_emails    (id, agent_id → agents, claim_id → claims (nullable),
                  --   reply_to / references (migration 018): the insurer's single Reply-To
                  --   and References chain, stored at ingest so a reply from the claim
                  --   goes to where the insurer asked and threads; reads fail soft
-                 --   before 018. 'replied' ("נענה") is also a handled_as value.
+                 --   before 018. 'replied' ("נענה") and 'redirected' (sent on to another insurer) are also handled_as values.
                  -- RLS: agent reads own via agent_id, writes service-role only
 claim_email_attachments (id, email_id → claim_emails, filename, mime,
                  size_bytes, storage_path)

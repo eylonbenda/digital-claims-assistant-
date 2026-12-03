@@ -41,6 +41,7 @@ import { loadQueue } from "@/lib/outbound/load";
 import { isRepairPriced, FORM_KIND } from "@/lib/forms/kinds";
 import { buildSubmission, type SubmissionSource } from "@/lib/submission/build";
 import { otherDocuments } from "@/lib/submission/compose";
+import { matchInsurer } from "@/lib/submission/match";
 import SubmissionPanel, { type SubmissionView } from "./SubmissionPanel";
 import ClaimTimeline from "./ClaimTimeline";
 import type { TimelineEvent } from "@/lib/email/timeline";
@@ -418,6 +419,7 @@ export default async function ClaimDetailPage({
           subject: submission.subject,
           body: submission.body,
           bodyParts: submission.bodyParts,
+          formInsurer: submission.formInsurer,
           attachments: submission.attachments.map((a) => ({
             label: a.label,
             url: urlByPath.get(a.storagePath) ?? null,
@@ -442,7 +444,7 @@ export default async function ClaimDetailPage({
         .from("claim_events")
         .select("type, created_at, payload_json")
         .eq("claim_id", claim.id)
-        .in("type", ["submission_confirmed", "handling_changed"])
+        .in("type", ["submission_confirmed", "handling_changed", "insurer_redirected"])
     : { data: null };
   const timelineEvents = (timelineEventRows ?? []) as TimelineEvent[];
   // Compose (reply / new email): the addresses already on the claim — the same set the
@@ -493,6 +495,8 @@ export default async function ClaimDetailPage({
       ? claim.policy_insurer
       : ((claim as Record<string, unknown>).at_fault_insurer as string | null);
   const sentToLabel = sentToKey ? (INSURER_LABEL[sentToKey] ?? sentToKey) : null;
+  // As a directory key (at_fault_insurer may hold the client's free text).
+  const currentInsurer = matchInsurer(sentToKey);
 
   // "מחיקת תיק" is offered only while nothing went out; the route re-checks.
   const canDelete =
@@ -588,6 +592,7 @@ export default async function ClaimDetailPage({
             claimClosed: claim.status === "closed",
             demandAmount: amounts?.demand_amount ?? null,
             paidAmount: amounts?.paid_amount ?? null,
+            currentInsurer,
           }}
           badges={badges}
           initialTab={initialTab}
@@ -670,6 +675,7 @@ export default async function ClaimDetailPage({
                   now={new Date(now)}
                   claimId={claim.id}
                   insurerLabel={sentToLabel}
+                  currentInsurer={currentInsurer}
                   handlingEffective={handlingEffective}
                   claimClosed={claim.status === "closed"}
                   demandAmount={amounts?.demand_amount ?? null}
@@ -767,6 +773,7 @@ export default async function ClaimDetailPage({
                   now={new Date(now)}
                   claimId={claim.id}
                   insurerLabel={sentToLabel}
+                  currentInsurer={currentInsurer}
                   handlingEffective={handlingEffective}
                   claimClosed={claim.status === "closed"}
                   demandAmount={amounts?.demand_amount ?? null}
