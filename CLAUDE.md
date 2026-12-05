@@ -48,7 +48,7 @@ A claim has 4 tracks (`claim_type`): `own_policy`, `third_party_report` ("דוח
 | `docs/regulatory-clock.md` | SLA / limitation deadlines that source task due-dates |
 | `docs/ai-doc-validation.md` | **spec, not built** — AI vision validation of uploaded documents |
 | `docs/insurer-coverage-lookup.md` | **research, not built** — finding an unknown third-party insurer by plate + date via insurers' public lookup pages; per-insurer status, geo-blocking, build options |
-| `docs/garage-photo-intake.md` | **spec, not built** — garage photographs the car on arrival (per-business capture link → pending claim) + read-only share link for the appraiser (שמאי); CarTic reference, validation gate |
+| `docs/garage-photo-intake.md` | appraiser (שמאי) share link — **Part A, built** (read-only car photos + report upload, migration 020) · garage photographs the car on arrival via a per-business capture link — **Part B, spec only**; CarTic reference, validation gate |
 | `docs/research/claimai/` | competitor research on ClaimAI (claimai.co.il) — product, pricing, company, comparison vs us, trial-account test plan; raw notes in `notes/` |
 | `docs/email-relay-pilot-setup.md` | customer-facing (Hebrew) setup steps for the email-relay spike — Outlook redirect rule + 365 forwarding policy |
 | `docs/validation-guide.md` | Mom Test interview kit |

@@ -1,7 +1,11 @@
 # Garage photo intake + appraiser share link — spec
 
-> **Status:** spec / not built (2026-12-05). Nothing here exists in code. **Gated on validation** —
-> see [Validation gate](#validation-gate) before building either part.
+> **Status:** **Part A built** (2026-12-05, migration `020`) — see `app-map.md` for the routes. **Part B
+> is spec only**, still gated on validation — see [Validation gate](#validation-gate).
+>
+> Part A as built differs from the text below in two ways: creating a link revokes the claim's
+> previous one (one active link per claim), and uploads are capped at 10 per link instead of
+> rate-limited.
 >
 > **Origin:** a conversation with an appraiser (שמאי) who was shown the product. His claim: the garages
 > he works with photograph every car the moment it arrives and forward the photos to whoever needs
