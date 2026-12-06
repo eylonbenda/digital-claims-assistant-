@@ -73,7 +73,7 @@ create table claims (
   business_use         boolean not null default false,
   policy_activated     boolean not null default false,
   garage_network_rider boolean not null default false,
-  no_repair            boolean not null default false,  -- migration 020: claim by estimate, car not repaired
+  no_repair            boolean not null default false,  -- migration 021: claim by estimate, car not repaired
   -- Post-send handling lifecycle (migration 011). null = not yet sent to the insurer.
   handling_status text check (
     handling_status is null or handling_status in (
@@ -109,6 +109,18 @@ create table claim_documents (
   superseded_at timestamptz,
   superseded_by uuid references claim_documents(id) on delete set null
 );
+
+-- A read-only link sent to an appraiser (migration 020): /s/<token> shows the claim's
+-- car photos + vehicle details and takes his report back. One active link per claim.
+create table claim_shares (
+  id uuid primary key default gen_random_uuid(),
+  claim_id uuid not null references claims(id) on delete cascade,
+  token text not null unique default encode(gen_random_bytes(24), 'hex'),
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  revoked_at timestamptz
+);
+create index claim_shares_claim_id_idx on claim_shares (claim_id);
 
 create table generated_forms (
   id uuid primary key default gen_random_uuid(),
@@ -242,6 +254,7 @@ alter table claims enable row level security;
 alter table third_parties enable row level security;
 alter table claim_documents enable row level security;
 alter table generated_forms enable row level security;
+alter table claim_shares enable row level security;
 alter table tasks enable row level security;
 alter table claim_events enable row level security;
 alter table claim_notes enable row level security;
@@ -275,6 +288,8 @@ create policy "child: third_parties" on third_parties for all
 create policy "child: claim_documents" on claim_documents for all
   using (claim_belongs_to_me(claim_id)) with check (claim_belongs_to_me(claim_id));
 create policy "child: generated_forms" on generated_forms for all
+  using (claim_belongs_to_me(claim_id)) with check (claim_belongs_to_me(claim_id));
+create policy "child: claim_shares" on claim_shares for all
   using (claim_belongs_to_me(claim_id)) with check (claim_belongs_to_me(claim_id));
 create policy "child: tasks" on tasks for all
   using (claim_belongs_to_me(claim_id)) with check (claim_belongs_to_me(claim_id));

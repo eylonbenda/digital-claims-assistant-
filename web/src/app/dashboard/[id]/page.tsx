@@ -16,6 +16,8 @@ import { toClaimData, type State } from "@/lib/collection/claim-state";
 import { effectiveClaimData, garageNameDefault, type ClaimSummaryJson } from "@/lib/formfill/effective";
 import { templates } from "@/lib/formfill";
 import ClaimDocuments, { type DocView } from "./ClaimDocuments";
+import ShareWithAppraiser from "./ShareWithAppraiser";
+import { shareUrl } from "@/lib/shares/share";
 import FormGenerator, { type InsurerOption } from "./FormGenerator";
 import FormFieldEditor from "./FormFieldEditor";
 import DemandFormPanel from "./DemandFormPanel";
@@ -175,6 +177,23 @@ export default async function ClaimDetailPage({
         demand_amount: toAmount(amountRow?.demand_amount),
         paid_amount: toAmount(amountRow?.paid_amount),
       };
+
+  // The appraiser link, read on its own and best-effort: until migration 020 is
+  // applied the table does not exist, and that must hide the card, not break the page.
+  const { data: shareRow, error: shareErr } = await supabase
+    .from("claim_shares")
+    .select("token, expires_at")
+    .eq("claim_id", id)
+    .is("revoked_at", null)
+    .gt("expires_at", new Date().toISOString())
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (shareErr) {
+    console.error(
+      `claim share read failed (${shareErr.message}) — card hidden. Check that migration 020_claim_shares.sql has been applied to this database.`,
+    );
+  }
 
   // RLS-scoped reads (claim_belongs_to_me): the claimant-uploaded docs, the
   // auto-generated accident-notice form(s), and the agent's notes.
@@ -945,14 +964,24 @@ export default async function ClaimDetailPage({
             </>
           }
           files={
-            <ClaimDocuments
-              claimId={claim.id}
-              docs={docs}
-              replaced={(replacedRows ?? []).map((r) => ({
-                id: r.id, type: r.type, uploaded_at: r.uploaded_at, url: urlByPath.get(r.storage_path) ?? null,
-              }))}
-              closed={claim.status === "closed"}
-            />
+            <>
+              {!shareErr && (
+                <ShareWithAppraiser
+                  claimId={claim.id}
+                  share={shareRow ? { url: shareUrl(origin, shareRow.token), expiresAt: shareRow.expires_at } : null}
+                  photoCount={(rows ?? []).filter((r) => r.type === "car_photo").length}
+                  closed={claim.status === "closed"}
+                />
+              )}
+              <ClaimDocuments
+                claimId={claim.id}
+                docs={docs}
+                replaced={(replacedRows ?? []).map((r) => ({
+                  id: r.id, type: r.type, uploaded_at: r.uploaded_at, url: urlByPath.get(r.storage_path) ?? null,
+                }))}
+                closed={claim.status === "closed"}
+              />
+            </>
           }
         />
       </main>
