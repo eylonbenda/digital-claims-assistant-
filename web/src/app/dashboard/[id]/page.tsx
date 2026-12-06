@@ -16,6 +16,8 @@ import { toClaimData, type State } from "@/lib/collection/claim-state";
 import { effectiveClaimData, garageNameDefault, type ClaimSummaryJson } from "@/lib/formfill/effective";
 import { templates } from "@/lib/formfill";
 import ClaimDocuments, { type DocView } from "./ClaimDocuments";
+import ShareWithAppraiser from "./ShareWithAppraiser";
+import { shareUrl } from "@/lib/shares/share";
 import FormGenerator, { type InsurerOption } from "./FormGenerator";
 import FormFieldEditor from "./FormFieldEditor";
 import DemandFormPanel from "./DemandFormPanel";
@@ -41,6 +43,7 @@ import { loadQueue } from "@/lib/outbound/load";
 import { isRepairPriced, FORM_KIND } from "@/lib/forms/kinds";
 import { buildSubmission, type SubmissionSource } from "@/lib/submission/build";
 import { otherDocuments } from "@/lib/submission/compose";
+import { matchInsurer } from "@/lib/submission/match";
 import SubmissionPanel, { type SubmissionView } from "./SubmissionPanel";
 import ClaimTimeline from "./ClaimTimeline";
 import type { TimelineEvent } from "@/lib/email/timeline";
@@ -179,6 +182,23 @@ export default async function ClaimDetailPage({
         demand_amount: toAmount(amountRow?.demand_amount),
         paid_amount: toAmount(amountRow?.paid_amount),
       };
+
+  // The appraiser link, read on its own and best-effort: until migration 020 is
+  // applied the table does not exist, and that must hide the card, not break the page.
+  const { data: shareRow, error: shareErr } = await supabase
+    .from("claim_shares")
+    .select("token, expires_at")
+    .eq("claim_id", id)
+    .is("revoked_at", null)
+    .gt("expires_at", new Date().toISOString())
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (shareErr) {
+    console.error(
+      `claim share read failed (${shareErr.message}) — card hidden. Check that migration 020_claim_shares.sql has been applied to this database.`,
+    );
+  }
 
   // RLS-scoped reads (claim_belongs_to_me): the claimant-uploaded docs, the
   // auto-generated accident-notice form(s), and the agent's notes.
@@ -424,6 +444,7 @@ export default async function ClaimDetailPage({
           subject: submission.subject,
           body: submission.body,
           bodyParts: submission.bodyParts,
+          formInsurer: submission.formInsurer,
           attachments: submission.attachments.map((a) => ({
             label: a.label,
             url: urlByPath.get(a.storagePath) ?? null,
@@ -448,10 +469,10 @@ export default async function ClaimDetailPage({
         .from("claim_events")
         .select("type, created_at, payload_json")
         .eq("claim_id", claim.id)
-        .in("type", ["submission_confirmed", "handling_changed", EV_EMAIL_ANALYZED])
+        .in("type", ["submission_confirmed", "handling_changed", "insurer_redirected", EV_EMAIL_ANALYZED])
     : { data: null };
   const timelineEvents = (timelineEventRows ?? []).filter(
-    (e) => e.type === "submission_confirmed" || e.type === "handling_changed",
+    (e) => e.type !== EV_EMAIL_ANALYZED,
   ) as TimelineEvent[];
   // AI proposals on the emails still waiting for the clerk (spec 2026-12-02). Only
   // showable ones reach the UI; a proposal made from a status the claim has since
@@ -521,6 +542,8 @@ export default async function ClaimDetailPage({
       ? claim.policy_insurer
       : ((claim as Record<string, unknown>).at_fault_insurer as string | null);
   const sentToLabel = sentToKey ? (INSURER_LABEL[sentToKey] ?? sentToKey) : null;
+  // As a directory key (at_fault_insurer may hold the client's free text).
+  const currentInsurer = matchInsurer(sentToKey);
 
   // "מחיקת תיק" is offered only while nothing went out; the route re-checks.
   const canDelete =
@@ -616,6 +639,7 @@ export default async function ClaimDetailPage({
             claimClosed: claim.status === "closed",
             demandAmount: amounts?.demand_amount ?? null,
             paidAmount: amounts?.paid_amount ?? null,
+            currentInsurer,
           }}
           badges={badges}
           initialTab={initialTab}
@@ -698,6 +722,7 @@ export default async function ClaimDetailPage({
                   now={new Date(now)}
                   claimId={claim.id}
                   insurerLabel={sentToLabel}
+                  currentInsurer={currentInsurer}
                   handlingEffective={handlingEffective}
                   claimClosed={claim.status === "closed"}
                   demandAmount={amounts?.demand_amount ?? null}
@@ -797,6 +822,7 @@ export default async function ClaimDetailPage({
                   now={new Date(now)}
                   claimId={claim.id}
                   insurerLabel={sentToLabel}
+                  currentInsurer={currentInsurer}
                   handlingEffective={handlingEffective}
                   claimClosed={claim.status === "closed"}
                   demandAmount={amounts?.demand_amount ?? null}
@@ -965,14 +991,24 @@ export default async function ClaimDetailPage({
             </>
           }
           files={
-            <ClaimDocuments
-              claimId={claim.id}
-              docs={docs}
-              replaced={(replacedRows ?? []).map((r) => ({
-                id: r.id, type: r.type, uploaded_at: r.uploaded_at, url: urlByPath.get(r.storage_path) ?? null,
-              }))}
-              closed={claim.status === "closed"}
-            />
+            <>
+              {!shareErr && (
+                <ShareWithAppraiser
+                  claimId={claim.id}
+                  share={shareRow ? { url: shareUrl(origin, shareRow.token), expiresAt: shareRow.expires_at } : null}
+                  photoCount={(rows ?? []).filter((r) => r.type === "car_photo").length}
+                  closed={claim.status === "closed"}
+                />
+              )}
+              <ClaimDocuments
+                claimId={claim.id}
+                docs={docs}
+                replaced={(replacedRows ?? []).map((r) => ({
+                  id: r.id, type: r.type, uploaded_at: r.uploaded_at, url: urlByPath.get(r.storage_path) ?? null,
+                }))}
+                closed={claim.status === "closed"}
+              />
+            </>
           }
         />
       </main>

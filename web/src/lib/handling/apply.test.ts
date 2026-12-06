@@ -228,3 +228,60 @@ describe("planHandlingUpdate — proposal outcome", () => {
     expect("proposal" in r.event.payload).toBe(false);
   });
 });
+
+describe("planHandlingUpdate — redirect to another insurer", () => {
+  const own = (handling_status: string) => ({
+    handling_status,
+    checklist_state: { submitted_to_insurer: true },
+    claim_type: "own_policy" as const,
+    status: "checklist_active",
+    policy_insurer: "hachshara",
+    at_fault_insurer: null,
+  });
+
+  test("own_policy: clears the status, swaps policy_insurer, unticks the milestone", () => {
+    const r = planHandlingUpdate({ ...base({ current: own("sent") }), redirect: { insurer: "shlomo" }, note: "לא מבוטח" });
+    if ("error" in r) throw new Error(r.error);
+    expect(r.update).toEqual({
+      handling_status: null,
+      handling_status_changed_at: NOW.toISOString(),
+      policy_insurer: "shlomo",
+    });
+    expect(r.milestoneUntick).toBe("submitted_to_insurer");
+    expect(r.completeFollowUps).toBe(true);
+    expect(r.event).toEqual({
+      type: "insurer_redirected",
+      payload: { from: "sent", from_insurer: "hachshara", to_insurer: "shlomo", note: "לא מבוטח" },
+    });
+  });
+
+  test("third-party: swaps at_fault_insurer, never policy_insurer", () => {
+    const current = { ...base().current, at_fault_insurer: "harel" };
+    const r = planHandlingUpdate({ ...base({ current }), redirect: { insurer: "menora" } });
+    if ("error" in r) throw new Error(r.error);
+    expect(r.update.at_fault_insurer).toBe("menora");
+    expect("policy_insurer" in r.update).toBe(false);
+    expect(r.milestoneUntick).toBe("submitted_to_tp_insurer");
+  });
+
+  test("allowed from docs_requested and rejected", () => {
+    for (const s of ["docs_requested", "rejected"]) {
+      expect("error" in planHandlingUpdate({ ...base({ current: own(s) }), redirect: { insurer: "shlomo" } })).toBe(false);
+    }
+  });
+
+  test("refused before sending, and once in appeal / legal / paid", () => {
+    const never = { ...own("sent"), handling_status: null, checklist_state: {} } as unknown as HandlingInput["current"];
+    expect("error" in planHandlingUpdate({ ...base({ current: never }), redirect: { insurer: "shlomo" } })).toBe(true);
+    for (const s of ["appeal", "legal", "paid", "partial_paid", "approved_awaiting_payment"]) {
+      expect("error" in planHandlingUpdate({ ...base({ current: own(s) }), redirect: { insurer: "shlomo" } })).toBe(true);
+    }
+  });
+
+  test("refuses an unknown insurer and the claim's own insurer", () => {
+    expect("error" in planHandlingUpdate({ ...base({ current: own("sent") }), redirect: { insurer: "nope" } })).toBe(true);
+    expect("error" in planHandlingUpdate({ ...base({ current: own("sent") }), redirect: { insurer: "toString" } })).toBe(true);
+    expect("error" in planHandlingUpdate({ ...base({ current: own("sent") }), redirect: { insurer: "hachshara" } })).toBe(true);
+  });
+});
+

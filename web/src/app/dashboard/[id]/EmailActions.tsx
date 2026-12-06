@@ -9,6 +9,7 @@ import type { HandlingStatus } from "@/lib/handling/types";
 import type { EmailProposal, EvidenceOnClaim } from "@/lib/email/proposal";
 import { dialogPrefill, stripView } from "@/lib/email/proposal-view";
 import { formatILS } from "@/lib/handling/amounts";
+import { REDIRECT_FROM } from "@/lib/handling/apply";
 import HandlingDialog, { type DialogEmail } from "./HandlingDialog";
 
 type Props = {
@@ -20,6 +21,7 @@ type Props = {
   // The AI proposal for this email, when one is showable (spec 2026-12-02).
   proposal?: EmailProposal;
   evidenceOnClaim?: EvidenceOnClaim;
+  currentInsurer?: string | null;
 };
 
 // The action row under an inbound email that still waits for the clerk: set the
@@ -28,10 +30,10 @@ type Props = {
 const EVIDENCE_NAME = { payment_notice: "הודעת תשלום", rejection_letter: "מכתב דחייה" } as const;
 
 export default function EmailActions({
-  claimId, email, effective, demandAmount, paidSoFar, proposal, evidenceOnClaim,
+  claimId, email, effective, demandAmount, paidSoFar, proposal, evidenceOnClaim, currentInsurer,
 }: Props) {
   const router = useRouter();
-  const [target, setTarget] = useState<HandlingStatus | null>(null);
+  const [target, setTarget] = useState<HandlingStatus | "redirect" | null>(null);
   // Set when the dialog was opened from the AI proposal (pre-filled), not a plain button.
   const [fromProposal, setFromProposal] = useState(false);
   const view = proposal
@@ -127,6 +129,18 @@ export default function EmailActions({
           {HANDLING_LABEL[s]}
         </button>
       ))}
+      {REDIRECT_FROM.has(effective) && (
+        <button
+          type="button"
+          onClick={() => {
+            setFromProposal(false);
+            setTarget("redirect");
+          }}
+          className="rounded-full bg-white px-3 py-1 text-xs font-medium text-amber-700 ring-1 ring-inset ring-amber-300 hover:bg-amber-50"
+        >
+          {C.actionRedirect}
+        </button>
+      )}
       <button
         type="button"
         onClick={dismiss}
@@ -147,6 +161,7 @@ export default function EmailActions({
           effective={effective}
           demandAmount={demandAmount}
           paidSoFar={paidSoFar}
+          currentInsurer={currentInsurer}
           initialTarget={target}
           email={email}
           proposal={

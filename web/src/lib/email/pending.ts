@@ -11,6 +11,8 @@ export const HANDLED_NONE = "none";
 export const HANDLED_AUTO = "auto";
 /** handled_as for an inbound email the clerk answered from the claim (no status change). */
 export const HANDLED_REPLIED = "replied";
+/** handled_as for an insurer's email that sent the claim on to another insurer ("not insured here"). */
+export const HANDLED_REDIRECTED = "redirected";
 
 type MailLike = {
   direction: "outbound" | "inbound";

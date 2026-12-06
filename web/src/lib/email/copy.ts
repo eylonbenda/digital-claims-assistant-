@@ -36,10 +36,12 @@ export const EMAIL_COPY = {
   proposalUnclear: "לא ברור מה המבטחת מבקשת",
   proposalNeedsEvidence: (doc: string) => `יש לצרף ${doc} לפני העדכון`,
   paymentBreakdown: (payment: string, total: string) => `בתשלום הזה: ${payment} · סה"כ ששולם: ${total}`,
+  actionRedirect: "לא מבוטח אצלם — שליחה למבטחת אחרת",
   actionFailed: "העדכון נכשל — נסו שוב",
   handledAs: "עודכן לפי המייל:",
   handledNone: "סומן: אין שינוי בסטטוס",
   handledReplied: "נענה",
+  handledRedirected: "טופל: הועבר למבטחת אחרת",
   evidenceFromEmail: "מהמייל",
   evidenceOther: "קובץ אחר",
 
@@ -56,6 +58,8 @@ export const EMAIL_COPY = {
     failed: "ההעתקה לתיבת העסק נכשלה — המייל נמצא רק כאן",
   },
   statusPrefix: "סטטוס:",
+  redirected: (from: string | null, to: string) =>
+    from ? `הועבר ממבטחת ${from} למבטחת ${to}` : `הועבר למבטחת ${to}`,
   autoReply: "הודעה אוטומטית",
   fromBusiness: "נשלח מתיבת העסק",
   // A reply from the business mailbox whose To/Cc holds none of the claim's insurer addresses.

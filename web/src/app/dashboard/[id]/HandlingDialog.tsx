@@ -13,6 +13,10 @@ import { formatILS } from "@/lib/handling/amounts";
 import { EMAIL_COPY } from "@/lib/email/copy";
 import { prefillNote } from "@/lib/email/pending";
 import { dialogStart, isEdited, type DialogPrefill } from "@/lib/email/proposal-view";
+import { REDIRECT_FROM } from "@/lib/handling/apply";
+import { INSURER_DIRECTORY } from "@/lib/submission/directory";
+
+const INSURERS = Object.entries(INSURER_DIRECTORY).map(([key, e]) => ({ key, label: e.label }));
 
 // The inbound email a status update answers: its attachments are offered as the
 // evidence, its body as the "what was asked" note, and it is marked handled.
@@ -41,23 +45,26 @@ type Props = {
   // What is already recorded on the claim, to show beside the payment field.
   demandAmount?: number | null;
   paidSoFar?: number | null;
+  // The claim's insurer (INSURER_DIRECTORY key) — left out of the redirect choices.
+  currentInsurer?: string | null;
   // Opened from an email: the target is already chosen.
-  initialTarget?: HandlingStatus;
+  initialTarget?: HandlingStatus | "redirect";
   email?: DialogEmail;
   // Opened from an AI proposal on the email: what it pre-fills (spec 2026-12-02).
   proposal?: { target: HandlingStatus; prefill: DialogPrefill };
   onClose: () => void;
+  onRedirected?: () => void;
 };
 
 // Status dialog: pick a legal target, supply its required evidence/inputs,
 // upload-then-transition. A failed PATCH after a successful upload leaves the
 // doc in place — it is real evidence either way.
 export default function HandlingDialog({
-  claimId, effective, demandAmount, paidSoFar, initialTarget, email, proposal, onClose,
+  claimId, effective, demandAmount, paidSoFar, currentInsurer, initialTarget, email, proposal, onClose, onRedirected,
 }: Props) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
-  const [target, setTarget] = useState<HandlingStatus | "close" | "revert" | null>(initialTarget ?? null);
+  const [target, setTarget] = useState<HandlingStatus | "close" | "revert" | "redirect" | null>(initialTarget ?? null);
   // Opened from an AI proposal: its fields are the starting point; otherwise the email body.
   // `start` is also the baseline the "edited" flag compares the submit against.
   const [start] = useState(() => dialogStart(proposal, initialTarget, email ? email.body : undefined, paidSoFar));
@@ -70,18 +77,27 @@ export default function HandlingDialog({
   const [lawyerPhone, setLawyerPhone] = useState("");
   const [lawyerEmail, setLawyerEmail] = useState("");
   const [paidAmount, setPaidAmount] = useState(start.paidAmount);
+  const [redirectTo, setRedirectTo] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const targets = HANDLING_STATUSES.filter((s) => canTransition(effective, s));
-  const req = target && target !== "close" && target !== "revert" ? requirementFor(target) : {};
+  // Only a real status target has requirements; the three actions below carry their own.
+  const statusTarget = target && target !== "close" && target !== "revert" && target !== "redirect" ? target : null;
+  const req = statusTarget ? requirementFor(statusTarget) : {};
+  const canRedirect = !!effective && REDIRECT_FROM.has(effective);
   const takesPayment = target === "paid" || target === "partial_paid";
 
   async function submit() {
     setBusy(true);
     setError(null);
     try {
-      if (target !== "close" && target !== "revert" && req.evidenceDoc && evidence !== UPLOAD) {
+      if (target === "redirect" && !redirectTo) {
+        setError("יש לבחור את המבטחת הנכונה");
+        setBusy(false);
+        return;
+      }
+      if (statusTarget && req.evidenceDoc && evidence !== UPLOAD) {
         const up = await fetch(`/api/claims/${claimId}/documents/from-email`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -93,7 +109,7 @@ export default function HandlingDialog({
           setBusy(false);
           return;
         }
-      } else if (target !== "close" && target !== "revert" && req.evidenceDoc) {
+      } else if (statusTarget && req.evidenceDoc) {
         const file = fileRef.current?.files?.[0];
         if (!file) {
           setError(`יש לצרף ${EVIDENCE_LABEL[req.evidenceDoc]}`);
@@ -130,6 +146,12 @@ export default function HandlingDialog({
       const body =
         target === "revert"
           ? { revert: true }
+          : target === "redirect"
+          ? {
+              redirect: { insurer: redirectTo },
+              ...(email ? { email_id: email.id } : {}),
+              ...(note.trim() ? { note: note.trim() } : {}),
+            }
           : target === "close"
           ? { close: { reason: closeReason, ...(note.trim() ? { note: note.trim() } : {}) } }
           : {
@@ -171,6 +193,8 @@ export default function HandlingDialog({
       }
       router.refresh();
       onClose();
+      // The send panel is where the claim goes next — addressed to the new insurer.
+      if (target === "redirect") onRedirected?.();
     } catch {
       setError("העדכון נכשל — נסו שוב");
       setBusy(false);
@@ -230,6 +254,19 @@ export default function HandlingDialog({
               ביטול שליחה (סומן בטעות)
             </button>
           )}
+          {canRedirect && (
+            <button
+              type="button"
+              onClick={() => { setTarget("redirect"); setError(null); }}
+              className={`rounded-full px-3 py-1.5 text-sm ring-1 ring-inset ${
+                target === "redirect"
+                  ? "bg-amber-600 text-white ring-amber-600"
+                  : "bg-white text-amber-700 ring-amber-300 hover:bg-amber-50"
+              }`}
+            >
+              שליחה למבטחת אחרת
+            </button>
+          )}
           <button
             type="button"
             onClick={() => { setTarget("close"); setError(null); }}
@@ -243,7 +280,30 @@ export default function HandlingDialog({
           </button>
         </div>
 
-        {target && target !== "close" && req.evidenceDoc && (
+        {target === "redirect" && (
+          <div className="mb-3">
+            <p className="mb-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              התיק יחזור ל&quot;טרם נשלחה&quot; עם המבטחת החדשה, ומסך השליחה ייפתח מחדש.
+              המיילים הקודמים נשארים בתיק. אם הטופס מולא למבטחת הקודמת — מלאו טופס חדש לפני השליחה.
+            </p>
+            <label htmlFor="handling-redirect" className="mb-1 block text-xs font-medium text-zinc-500">
+              המבטחת הנכונה (חובה)
+            </label>
+            <select
+              id="handling-redirect"
+              value={redirectTo}
+              onChange={(e) => setRedirectTo(e.target.value)}
+              className="w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm"
+            >
+              <option value="">בחרו מבטחת…</option>
+              {INSURERS.filter((i) => i.key !== currentInsurer).map((i) => (
+                <option key={i.key} value={i.key}>{i.label}</option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        {statusTarget && req.evidenceDoc && (
           <div className="mb-3">
             <label className="mb-1 block text-xs font-medium text-zinc-500">
               {EVIDENCE_LABEL[req.evidenceDoc]} (חובה)
@@ -339,6 +399,8 @@ export default function HandlingDialog({
             <label htmlFor="handling-note" className="mb-1 block text-xs font-medium text-zinc-500">
               {target === "docs_requested"
                 ? "מה המבטחת ביקשה? (חובה)"
+                : target === "redirect"
+                  ? "למה? (רשות — למשל: הכשרה השיבה שהלקוח לא מבוטח אצלה)"
                 : target === "appeal"
                   ? "סיבת הערעור (חובה)"
                   : "הערה (רשות)"}
@@ -353,7 +415,7 @@ export default function HandlingDialog({
           </div>
         )}
 
-        {target && target !== "close" && target !== "revert" && req.lawyer && (
+        {statusTarget && req.lawyer && (
           <div className="mb-3 space-y-2">
             <input
               value={lawyerName}

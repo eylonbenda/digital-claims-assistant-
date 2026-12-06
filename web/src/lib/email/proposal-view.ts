@@ -82,7 +82,8 @@ export function isEdited(
  */
 export function dialogStart(
   proposal: { target: HandlingStatus; prefill: DialogPrefill } | undefined,
-  initialTarget: HandlingStatus | undefined,
+  // A status, or one of the dialog's own actions (e.g. "redirect"), which never takes a proposal.
+  initialTarget: string | undefined,
   emailBody: string | null | undefined,
   paidSoFar: number | null | undefined,
 ): { fromProposal: boolean; note: string; paidAmount: string } {

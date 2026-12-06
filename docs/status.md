@@ -1,6 +1,6 @@
 # Status & Next Steps
 
-> **Session breadcrumb** — read this first when resuming. Last updated **2026-12-02**.
+> **Session breadcrumb** — read this first when resuming. Last updated **2026-12-06**.
 > Source of truth is still the individual docs; this is just "where we are + what's next" so a fresh session can pick up without a recap.
 
 ## How to resume
@@ -752,3 +752,24 @@ cd web ; npm run dev
 - **Measuring.** Applying from the strip adds `proposal: {email_id, edited}` to the `handling_changed` payload. The acceptance query (latest analysis per email vs. `claim_emails.handled_as`) is in the spec.
 - Verified end-to-end in dev (prod build, real model): both proposals produced, dialogs pre-filled, `edited:false` recorded, stale email re-analysed. Running the email UI locally needs the three `EMAIL_*` vars set (dummy values are enough to render) plus the flag.
 - Spec: [superpowers/specs/2026-12-02-insurer-email-analysis-design.md](superpowers/specs/2026-12-02-insurer-email-analysis-design.md), plan: [superpowers/plans/2026-12-02-insurer-email-analysis.md](superpowers/plans/2026-12-02-insurer-email-analysis.md).
+
+### Done since last sync (2026-12-03 — "שליחה למבטחת אחרת": resend a claim to the right insurer)
+- Pilot report: a claim went to הכשרה, which answered that the client isn't insured there. The clerk had filled a new form for שלמה, but couldn't send it. After a send, the "new email" recipient list is locked to addresses already on the claim, and "ביטול שליחה" was worded as a mistake-only undo.
+- `PATCH /api/claims/[id]/handling` now takes `{ redirect: { insurer }, note?, email_id? }`. It is allowed from `sent`/`docs_requested`/`rejected` (`REDIRECT_FROM`, `lib/handling/apply.ts`) and does the following:
+  - clears `handling_status`;
+  - swaps `policy_insurer` (own_policy) or `at_fault_insurer` (third-party tracks) to the new directory key;
+  - unticks the sent milestone and closes open `follow_up_*` tasks;
+  - logs a `claim_events` row `insurer_redirected` (`from`, `from_insurer`, `to_insurer`, `note`).
+  The send tab reopens addressed to the new insurer. Refused for an unknown insurer or the claim's current one.
+- UI: "שליחה למבטחת אחרת" in the status dialog, which jumps to the send tab after. Under a pending insurer email, a "לא מבוטח אצלם — שליחה למבטחת אחרת" button marks that email `handled_as='redirected'` ("טופל: הועבר למבטחת אחרת"). The correspondence timeline shows a "הועבר ממבטחת X למבטחת Y" chip.
+- The send panel warns when the attached accident-notice form was filled for another insurer (`Submission.formInsurer`, own_policy only, since third-party tracks attach the client's own insurer's form by design).
+- **No migration.** `handled_as` is free text. Unit-tested (planner + timeline + compose). Not verified in a browser.
+
+
+### Done since last sync (2026-12-05 — appraiser share link, Part A of `garage-photo-intake.md`)
+- ⚠️ **This branch adds `web/db/migrations/020_claim_shares.sql`. Apply it to dev AND prod (`claims-pilot`).** It creates `claim_shares` (+ RLS via `claim_belongs_to_me`). Deploy-before-migration is safe for everything else: without the table the "שיתוף עם שמאי" card is hidden and `/s/<token>` answers "קישור לא תקף" — but `/api/health` 503s until it is applied.
+- **`/s/[token]`** — a no-login page for the appraiser: the claim's car photos (lightbox + download) and the vehicle's plate/make/model/year, nothing about the people. He can upload his report there; it is filed as `appraiser_report` and gets the same follow-ups as a clerk's upload (task engine, soft replace, amount suggestion on a demand claim).
+- **Files tab → "שיתוף עם שמאי"** (`ShareWithAppraiser.tsx`): create / copy / send by WhatsApp / revoke. One active link per claim, 30-day expiry; creating again rotates it.
+- Exposure is an allow-list (`SHARED_DOC_TYPES` = `car_photo`) in `lib/shares/share.ts`. Uploads are capped at 10 per link; there is no rate limiting.
+- Unit-tested (share rules + the report route). The appraiser page and the dashboard card were rendered in a browser against a **stubbed** Supabase — **not** verified against a real database, and the dashboard create/revoke round-trip was not exercised (020 wasn't applied in dev at build time).
+- Origin + Part B (garage capture link, not built): [garage-photo-intake.md](garage-photo-intake.md).

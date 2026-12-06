@@ -1,7 +1,7 @@
 import { EMAIL_COPY as C, emailTime } from "@/lib/email/copy";
 import { displaySubject, insurerLabelForDomain, senderLabel, splitFooter, splitQuoted } from "@/lib/email/display";
 import type { EmailRow } from "@/lib/email/load";
-import { HANDLED_NONE, HANDLED_REPLIED, canUnassign } from "@/lib/email/pending";
+import { HANDLED_NONE, HANDLED_REDIRECTED, HANDLED_REPLIED, canUnassign } from "@/lib/email/pending";
 import type { EmailProposal, EvidenceOnClaim } from "@/lib/email/proposal";
 import { buildTimeline, timelineKeys, type TimelineEvent, type TimelineItem } from "@/lib/email/timeline";
 import { HANDLING_LABEL } from "@/lib/handling/copy";
@@ -22,6 +22,7 @@ type Props = {
   now: Date;
   claimId: string;
   insurerLabel: string | null;
+  currentInsurer?: string | null;
   handlingEffective: HandlingStatus | null;
   claimClosed: boolean;
   demandAmount?: number | null;
@@ -65,6 +66,7 @@ export default function ClaimTimeline(p: Props) {
         paidSoFar={p.paidSoFar}
         proposal={p.proposals?.[e.id]}
         evidenceOnClaim={p.evidenceOnClaim}
+        currentInsurer={p.currentInsurer}
       />
     ) : null;
 
@@ -90,8 +92,11 @@ export default function ClaimTimeline(p: Props) {
         </p>
       );
     }
-    if (item.kind === "status") {
-      const label = `${C.statusPrefix} ${HANDLING_LABEL[item.to]}`;
+    if (item.kind === "status" || item.kind === "redirect") {
+      const label =
+        item.kind === "status"
+          ? `${C.statusPrefix} ${HANDLING_LABEL[item.to]}`
+          : C.redirected(item.from, item.to);
       return (
         <div key={key} className="text-center text-xs text-muted">
           <span className="rounded-full bg-canvas px-2.5 py-0.5 ring-1 ring-inset ring-line">{label}</span>
@@ -211,6 +216,8 @@ export default function ClaimTimeline(p: Props) {
           ? C.handledNone
           : e.handled_as === HANDLED_REPLIED
             ? C.handledReplied
+            : e.handled_as === HANDLED_REDIRECTED
+            ? C.handledRedirected
             : `${C.handledAs} ${isHandlingStatus(e.handled_as) ? HANDLING_LABEL[e.handled_as] : e.handled_as}`
         : null;
 
