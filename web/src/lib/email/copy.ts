@@ -50,6 +50,11 @@ export const EMAIL_COPY = {
   fromBusiness: "נשלח מתיבת העסק",
   // A reply from the business mailbox whose To/Cc holds none of the claim's insurer addresses.
   notToInsurer: "התשובה לא נשלחה למבטחת — המבטחת לא מופיעה בנמענים",
+  // Followed by the claim's known insurer addresses, so the clerk knows where to resend.
+  insurerKnownAt: "כתובות המבטחת בתיק:",
+  replyTo: "אל:",
+  replyCc: "עותק:",
+  insurerMark: "מבטחת",
   autoUpdateAnyway: "לעדכן סטטוס בכל זאת",
   showQuoted: "הצגת ההודעה המקורית",
   showEarlier: (n: number) => `הצגת ${n} פריטים קודמים`,

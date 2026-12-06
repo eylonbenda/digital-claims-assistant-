@@ -39,6 +39,32 @@ export function reachedInsurer(email: Pick<EmailRow, "to_addrs" | "cc_addrs">, a
   return [...(email.to_addrs ?? []), ...(email.cc_addrs ?? [])].some((r) => allowed.has(addressOf(r).toLowerCase()));
 }
 
+export type Recipient = { address: string; insurer: boolean };
+
+/**
+ * A reply's To and Cc as the clerk would read them in her mail client: bare
+ * lower-cased addresses, each once, the insurer's marked. An address already in To
+ * is not repeated in Cc (Outlook's reply-all often doubles the business mailbox).
+ */
+export function replyRecipients(
+  email: Pick<EmailRow, "to_addrs" | "cc_addrs">,
+  allowed: Set<string>,
+): { to: Recipient[]; cc: Recipient[] } {
+  const seen = new Set<string>();
+  const list = (raw: string[] | null | undefined): Recipient[] => {
+    const out: Recipient[] = [];
+    for (const r of raw ?? []) {
+      const address = addressOf(r).toLowerCase();
+      if (!address || seen.has(address)) continue;
+      seen.add(address);
+      out.push({ address, insurer: allowed.has(address) });
+    }
+    return out;
+  };
+  const to = list(email.to_addrs);
+  return { to, cc: list(email.cc_addrs) };
+}
+
 /** Attachments that are files, not the signature images the body embeds inline. */
 export function realAttachmentCount(email: Pick<EmailRow, "attachments" | "text_body">): number {
   const inline = inlineImageNames(email.text_body);
