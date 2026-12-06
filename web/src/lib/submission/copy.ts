@@ -8,6 +8,8 @@ export const SUBMISSION_COPY = {
   recipientLabel: "נמען",
   recipientManualHint: "אין כתובת מאומתת למבטחת זו — הזינו את כתובת מחלקת התביעות ידנית",
   insurerSaveFailed: "שמירת המבטחת נכשלה — נסו שוב",
+  formInsurerMismatch: (form: string, target: string) =>
+    `טופס ההודעה המצורף מולא למבטחת ${form}, אבל השליחה היא ל${target}. מלאו טופס של ${target} בלשונית "טופס ההודעה" לפני השליחה.`,
   subjectLabel: "נושא (אל תשנו — מקשר תשובות לתביעה)",
   bodyLabel: "גוף ההודעה",
   attachmentsLabel: "קבצים לצירוף",

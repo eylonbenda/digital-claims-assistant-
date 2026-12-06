@@ -30,6 +30,10 @@ export type Submission = {
   // The body around its attachment list — the panel rebuilds the text from it.
   bodyParts: BodyParts;
   attachments: { label: string; storagePath: string }[];
+  // own_policy only: the insurer the attached accident-notice form was filled for, so
+  // the panel can flag a form for another insurer (after "שליחה למבטחת אחרת"). The
+  // third-party tracks attach the client's own insurer's form by design — never flagged.
+  formInsurer: string | null;
 };
 
 /** The clerk's changes to the packet: default files left out, other claim files added. */
@@ -143,5 +147,9 @@ export function composeSubmission(input: {
     body: joinBody(parts, final.map((a) => a.label)),
     bodyParts: parts,
     attachments: final,
+    formInsurer:
+      claim.claimType === "own_policy" && form && final.some((a) => a.storagePath === form.storage_path)
+        ? (form.insurer ?? null)
+        : null,
   };
 }

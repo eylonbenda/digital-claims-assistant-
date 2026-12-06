@@ -14,6 +14,7 @@ export type SubmissionView = {
   subject: string;
   body: string;
   bodyParts: BodyParts;
+  formInsurer: string | null; // see Submission.formInsurer
   // The default packet. `path` identifies a file to the send route.
   attachments: { label: string; url: string | null; path: string }[];
   // The claim's other files — sent only when the clerk ticks them.
@@ -207,6 +208,9 @@ export default function SubmissionPanel({
     startTransition(() => router.refresh());
   }
   const incomplete = missing.length > 0;
+  const insurerLabel = (key: string) => insurers.find((i) => i.key === key)?.label ?? key;
+  // The attached accident notice was filled for another insurer (e.g. after a redirect).
+  const formMismatch = !!submission.formInsurer && !!insurerKey && submission.formInsurer !== insurerKey;
   const missingList = missing.join(" · ");
 
   // The amount first: a mistyped number should stop here, before anything is sent
@@ -378,6 +382,12 @@ export default function SubmissionPanel({
       {incomplete && (
         <p role="alert" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
           <span className="font-semibold">{C.missingTitle}</span> {missingList}
+        </p>
+      )}
+
+      {formMismatch && (
+        <p role="alert" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+          {C.formInsurerMismatch(insurerLabel(submission.formInsurer!), insurerLabel(insurerKey))}
         </p>
       )}
 
