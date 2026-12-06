@@ -20,23 +20,43 @@ export type MatchCandidates = {
 // tokens naming two different claims are not trusted. Then the thread. No fuzzy
 // matching on names or plates: a wrong match files one client's correspondence on
 // another client's claim. What neither finds goes to matchAck() below.
+//
+// Last, the subject of the message quoted in the body. An insurer's CRM can swap the
+// subject for its own claim number and send a new message rather than a reply (Shlomo,
+// "261200030296 CRM:…", 2026-12-03), losing both the token and the thread, while the
+// quoted original under it still reads "נושא: … — a9f45ede". Only Subject:/נושא: header
+// lines count, never the free text of a letter. Recorded as "subject_id": it is the same
+// token rule, and a new match_method value would need a migration.
 export function matchClaim(
-  email: Pick<InboundEmail, "subject" | "inReplyTo" | "references">,
+  email: Pick<InboundEmail, "subject" | "inReplyTo" | "references"> & { text?: string | null },
   candidates: MatchCandidates,
 ): { claimId: string; method: "subject_id" | "thread" } | null {
-  const tokens = extractShortIds(email.subject);
-  if (tokens.length) {
-    const hits = new Set(
-      candidates.claimIds.filter((id) => tokens.some((t) => id.toLowerCase().startsWith(t))),
-    );
-    if (hits.size === 1) return { claimId: [...hits][0], method: "subject_id" };
-  }
+  const bySubject = claimByTokens(extractShortIds(email.subject), candidates.claimIds);
+  if (bySubject) return { claimId: bySubject, method: "subject_id" };
   for (const ref of [email.inReplyTo, ...email.references]) {
     if (!ref) continue;
     const claimId = candidates.claimByMessageId.get(ref);
     if (claimId) return { claimId, method: "thread" };
   }
+  const byQuoted = claimByTokens(quotedSubjectTokens(email.text), candidates.claimIds);
+  if (byQuoted) return { claimId: byQuoted, method: "subject_id" };
   return null;
+}
+
+// The one claim the tokens name, or null when they name none or several.
+function claimByTokens(tokens: string[], claimIds: string[]): string | null {
+  if (!tokens.length) return null;
+  const hits = new Set(claimIds.filter((id) => tokens.some((t) => id.toLowerCase().startsWith(t))));
+  return hits.size === 1 ? [...hits][0] : null;
+}
+
+const QUOTED_SUBJECT = /^[\s>]*(?:subject|נושא)\s*:(.*)$/gim;
+
+/** Short-id tokens on the Subject:/נושא: lines of the messages quoted in a body. */
+export function quotedSubjectTokens(text: string | null | undefined): string[] {
+  if (!text) return [];
+  const lines = [...text.matchAll(QUOTED_SUBJECT)].map((m) => m[1]);
+  return [...new Set(lines.flatMap(extractShortIds))];
 }
 
 // How long after a send a message from its recipient is taken for the automatic reply.
