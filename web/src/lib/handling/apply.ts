@@ -31,6 +31,8 @@ export type HandlingInput = {
   redirect?: { insurer: string };
   note?: string;
   lawyer?: Lawyer;
+  // Set when the clerk applied an AI email proposal: whether she changed it first.
+  proposal?: { emailId: string; edited: boolean };
   current: {
     handling_status: string | null;
     checklist_state: Record<string, boolean> | null;
@@ -138,7 +140,12 @@ export function planHandlingUpdate(input: HandlingInput): { error: string } | Ha
     },
     event: {
       type: "handling_changed",
-      payload: { from, to, ...(note ? { note } : {}) },
+      payload: {
+        from,
+        to,
+        ...(note ? { note } : {}),
+        ...(input.proposal ? { proposal: { email_id: input.proposal.emailId, edited: input.proposal.edited } } : {}),
+      },
     },
   };
   // What the insurer asked for must stay in front of the handler until it is answered —

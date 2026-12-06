@@ -50,6 +50,12 @@ import type { TimelineEvent } from "@/lib/email/timeline";
 import { bundledIn } from "@/lib/claims/shared-files";
 import { loadClaimEmails, loadEmailFeature } from "@/lib/email/load";
 import { isPendingEmail, noteHeadline } from "@/lib/email/pending";
+import {
+  EV_EMAIL_ANALYZED,
+  proposalsForClaim,
+  type ProposalEvent,
+} from "@/lib/email/proposal";
+import { insurerEmailAiEnabled, runEmailProposal } from "@/lib/email/propose-run";
 import { addressOf } from "@/lib/email/classify";
 import { allowedRecipients } from "@/lib/email/compose-send";
 import { sendCutoff } from "@/lib/email/compose-files";
@@ -463,9 +469,31 @@ export default async function ClaimDetailPage({
         .from("claim_events")
         .select("type, created_at, payload_json")
         .eq("claim_id", claim.id)
-        .in("type", ["submission_confirmed", "handling_changed", "insurer_redirected"])
+        .in("type", ["submission_confirmed", "handling_changed", "insurer_redirected", EV_EMAIL_ANALYZED])
     : { data: null };
-  const timelineEvents = (timelineEventRows ?? []) as TimelineEvent[];
+  const timelineEvents = (timelineEventRows ?? []).filter(
+    (e) => e.type !== EV_EMAIL_ANALYZED,
+  ) as TimelineEvent[];
+  // AI proposals on the emails still waiting for the clerk (spec 2026-12-02). Only
+  // showable ones reach the UI; a proposal made from a status the claim has since
+  // left is re-run after the response, never during the render.
+  const proposalEvents = (timelineEventRows ?? []).filter((e) => e.type === EV_EMAIL_ANALYZED) as ProposalEvent[];
+  const pendingClaim = { handlingEffective, closed: claim.status === "closed" };
+  const { proposals: emailProposals, stale } = proposalsForClaim(
+    proposalEvents,
+    claimEmails,
+    pendingClaim,
+    insurerEmailAiEnabled(),
+  );
+  if (stale.length) {
+    after(() =>
+      Promise.all(stale.map((emailId) => runEmailProposal(createServiceClient(), { claimId: claim.id, emailId }))),
+    );
+  }
+  const evidenceOnClaim = {
+    payment_notice: (rows ?? []).some((r) => r.type === "payment_notice"),
+    rejection_letter: (rows ?? []).some((r) => r.type === "rejection_letter"),
+  };
   // Compose (reply / new email): the addresses already on the claim — the same set the
   // send route enforces — and the files the clerk can attach (the server enforces the size budget).
   const confirmedRecipients = timelineEventRows
@@ -699,6 +727,8 @@ export default async function ClaimDetailPage({
                   claimClosed={claim.status === "closed"}
                   demandAmount={amounts?.demand_amount ?? null}
                   paidSoFar={amounts?.paid_amount ?? null}
+                  proposals={emailProposals}
+                  evidenceOnClaim={evidenceOnClaim}
                   documents={composeDocuments}
                   composeSentCutoff={composeSentCutoff}
                   knownDocIds={composeKnownDocIds}
@@ -797,6 +827,8 @@ export default async function ClaimDetailPage({
                   claimClosed={claim.status === "closed"}
                   demandAmount={amounts?.demand_amount ?? null}
                   paidSoFar={amounts?.paid_amount ?? null}
+                  proposals={emailProposals}
+                  evidenceOnClaim={evidenceOnClaim}
                   documents={composeDocuments}
                   composeSentCutoff={composeSentCutoff}
                   knownDocIds={composeKnownDocIds}

@@ -12,6 +12,7 @@ import { HANDLING_LABEL } from "@/lib/handling/copy";
 import { formatILS } from "@/lib/handling/amounts";
 import { EMAIL_COPY } from "@/lib/email/copy";
 import { prefillNote } from "@/lib/email/pending";
+import { dialogStart, isEdited, type DialogPrefill } from "@/lib/email/proposal-view";
 import { REDIRECT_FROM } from "@/lib/handling/apply";
 import { INSURER_DIRECTORY } from "@/lib/submission/directory";
 
@@ -49,6 +50,8 @@ type Props = {
   // Opened from an email: the target is already chosen.
   initialTarget?: HandlingStatus | "redirect";
   email?: DialogEmail;
+  // Opened from an AI proposal on the email: what it pre-fills (spec 2026-12-02).
+  proposal?: { target: HandlingStatus; prefill: DialogPrefill };
   onClose: () => void;
   onRedirected?: () => void;
 };
@@ -57,23 +60,23 @@ type Props = {
 // upload-then-transition. A failed PATCH after a successful upload leaves the
 // doc in place — it is real evidence either way.
 export default function HandlingDialog({
-  claimId, effective, demandAmount, paidSoFar, currentInsurer, initialTarget, email, onClose, onRedirected,
+  claimId, effective, demandAmount, paidSoFar, currentInsurer, initialTarget, email, proposal, onClose, onRedirected,
 }: Props) {
   const router = useRouter();
   const fileRef = useRef<HTMLInputElement>(null);
   const [target, setTarget] = useState<HandlingStatus | "close" | "revert" | "redirect" | null>(initialTarget ?? null);
-  const [note, setNote] = useState(
-    initialTarget === "docs_requested" && email ? prefillNote(email.body) : "",
-  );
+  // Opened from an AI proposal: its fields are the starting point; otherwise the email body.
+  // `start` is also the baseline the "edited" flag compares the submit against.
+  const [start] = useState(() => dialogStart(proposal, initialTarget, email ? email.body : undefined, paidSoFar));
+  const fromProposal = start.fromProposal;
+  const [note, setNote] = useState(start.note);
   // Which file backs an evidence-gated status: an attachment of the email, or an upload.
   const [evidence, setEvidence] = useState<string>(email?.attachments[0]?.id ?? UPLOAD);
   const [closeReason, setCloseReason] = useState("for_information");
   const [lawyerName, setLawyerName] = useState("");
   const [lawyerPhone, setLawyerPhone] = useState("");
   const [lawyerEmail, setLawyerEmail] = useState("");
-  const [paidAmount, setPaidAmount] = useState(
-    initialTarget === "partial_paid" && paidSoFar ? String(paidSoFar) : "",
-  );
+  const [paidAmount, setPaidAmount] = useState(start.paidAmount);
   const [redirectTo, setRedirectTo] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -155,6 +158,17 @@ export default function HandlingDialog({
               to: target,
               ...(email ? { email_id: email.id } : {}),
               ...(note.trim() ? { note: note.trim() } : {}),
+              ...(proposal && email
+                ? {
+                    proposal: {
+                      email_id: email.id,
+                      edited: isEdited(
+                        { ...proposal.prefill, target: proposal.target, note: start.note, paidTotal: start.paidAmount },
+                        { target: target as HandlingStatus, note, paidTotal: takesPayment ? paidAmount : "" },
+                      ),
+                    },
+                  }
+                : {}),
               ...(req.lawyer
                 ? {
                     lawyer: {
@@ -345,6 +359,14 @@ export default function HandlingDialog({
               placeholder="0"
               className="w-full rounded-lg border border-zinc-200 px-3 py-2 text-sm"
             />
+            {fromProposal && target === proposal!.target && proposal!.prefill.payment != null && (
+              <p className="mt-1 text-xs font-medium text-blue-700">
+                {EMAIL_COPY.paymentBreakdown(
+                  formatILS(proposal!.prefill.payment),
+                  formatILS(Number(proposal!.prefill.paidTotal)),
+                )}
+              </p>
+            )}
             {(demandAmount != null || paidSoFar != null) && (
               <p className="mt-1 text-xs text-zinc-500">
                 {demandAmount != null && `סכום הדרישה: ${formatILS(demandAmount)}`}
