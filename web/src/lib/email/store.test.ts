@@ -52,3 +52,31 @@ describe("supabaseEmailStore.insertEmail", () => {
     await expect(supabaseEmailStore(svc).insertEmail(ROW)).rejects.toMatchObject({ code: "23505" });
   });
 });
+
+// A claims client for insurerRefs: select → eq → or resolves to the given result.
+function refsSvc(result: { data: unknown; error: unknown }) {
+  const chain = { select: () => chain, eq: () => chain, or: async () => result };
+  return { from: () => chain } as unknown as SupabaseClient;
+}
+
+describe("supabaseEmailStore.insurerRefs", () => {
+  it("maps the stored numbers and whether the claim is closed", async () => {
+    const svc = refsSvc({
+      data: [{ id: "c1", status: "closed", insurer_claim_number: "0261200030296", insurer_policy_number: null }],
+      error: null,
+    });
+    expect(await supabaseEmailStore(svc).insurerRefs("a1")).toEqual([
+      { claimId: "c1", claimNumber: "0261200030296", policyNumber: null, closed: true },
+    ]);
+  });
+
+  it("matches without them before migration 022, instead of failing every message", async () => {
+    const svc = refsSvc({ data: null, error: { code: "42703", message: "column claims.insurer_claim_number does not exist" } });
+    expect(await supabaseEmailStore(svc).insurerRefs("a1")).toEqual([]);
+  });
+
+  it("throws any other read error, so the provider retries", async () => {
+    const svc = refsSvc({ data: null, error: { code: "57014", message: "timeout" } });
+    await expect(supabaseEmailStore(svc).insurerRefs("a1")).rejects.toMatchObject({ code: "57014" });
+  });
+});

@@ -115,6 +115,32 @@ describe("matchClaim", () => {
   it("returns null with nothing to go on", () => {
     expect(matchClaim({ subject: "שלום", ...none }, { claimIds: [A], claimByMessageId: noThread })).toBeNull();
   });
+
+  describe("by the insurer's own number (migration 022)", () => {
+    const refs = [
+      { claimId: A, claimNumber: "0261200030296", policyNumber: null, closed: false },
+      { claimId: B, claimNumber: null, policyNumber: null, closed: false },
+    ];
+
+    it("files Shlomo's CRM mail on the claim holding its claim number", () => {
+      expect(
+        matchClaim({ subject: "261200030296 CRM:0494000011926", ...none }, { claimIds: [A, B], claimByMessageId: noThread, insurerRefs: refs }),
+      ).toEqual({ claimId: A, method: "insurer_number" });
+    });
+
+    it("comes after the short id and the thread", () => {
+      const subject = "261200030296 — 0295502a";
+      expect(matchClaim({ subject, ...none }, { claimIds: [A, B], claimByMessageId: noThread, insurerRefs: refs }))
+        .toEqual({ claimId: B, method: "subject_id" });
+      expect(
+        matchClaim({ subject: "261200030296", inReplyTo: "<m1>", references: [] }, { claimIds: [A, B], claimByMessageId: new Map([["<m1>", B]]), insurerRefs: refs }),
+      ).toEqual({ claimId: B, method: "thread" });
+    });
+
+    it("is skipped when no numbers are stored (before the migration)", () => {
+      expect(matchClaim({ subject: "261200030296", ...none }, { claimIds: [A, B], claimByMessageId: noThread })).toBeNull();
+    });
+  });
 });
 
 describe("matchAck", () => {

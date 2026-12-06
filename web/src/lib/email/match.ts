@@ -1,3 +1,4 @@
+import { claimByInsurerNumber, type InsurerRef } from "./insurer-ref";
 import type { InboundEmail, MatchMethod } from "./types";
 
 /** Unique, lower-cased 8-hex tokens in a subject — candidates for a claim's short id. */
@@ -11,6 +12,8 @@ export type MatchCandidates = {
   claimIds: string[];
   // Message-ID of each stored message already on a claim → that claim.
   claimByMessageId: Map<string, string>;
+  // The insurer numbers stored on the business's claims (migration 022). Empty before it.
+  insurerRefs?: InsurerRef[];
 };
 
 // Which claim an inbound message belongs to. Subject first: buildSubject() ends
@@ -19,11 +22,16 @@ export type MatchCandidates = {
 // hex — which is why a token only counts when it prefixes a claim id, and why two
 // tokens naming two different claims are not trusted. Then the thread. No fuzzy
 // matching on names or plates: a wrong match files one client's correspondence on
-// another client's claim. What neither finds goes to matchAck() below.
+// another client's claim.
+//
+// Last, the insurer's own numbers: system mail from an insurer carries its claim or
+// policy number and nothing of ours. A subject number counts when it equals a number
+// the clerk stored on exactly one claim of this business (see claimByInsurerNumber).
+// What none of these finds goes to matchAck() below.
 export function matchClaim(
   email: Pick<InboundEmail, "subject" | "inReplyTo" | "references">,
   candidates: MatchCandidates,
-): { claimId: string; method: "subject_id" | "thread" } | null {
+): { claimId: string; method: "subject_id" | "thread" | "insurer_number" } | null {
   const tokens = extractShortIds(email.subject);
   if (tokens.length) {
     const hits = new Set(
@@ -36,6 +44,8 @@ export function matchClaim(
     const claimId = candidates.claimByMessageId.get(ref);
     if (claimId) return { claimId, method: "thread" };
   }
+  const byNumber = claimByInsurerNumber(email.subject, candidates.insurerRefs ?? []);
+  if (byNumber) return { claimId: byNumber, method: "insurer_number" };
   return null;
 }
 
