@@ -22,6 +22,11 @@ vi.mock("@/lib/email/store", () => ({
   supabaseEmailStore: () => ({}), supabaseFailureStore: () => ({}), supabaseForwardStore: () => ({ setForwardStatus }),
 }));
 vi.mock("@/lib/supabase/service", () => ({ createServiceClient: () => ({}) }));
+// after() needs a request scope; here it only records the callback.
+const after = vi.fn();
+const runEmailProposal = vi.fn();
+vi.mock("next/server", () => ({ after }));
+vi.mock("@/lib/email/propose-run", () => ({ runEmailProposal }));
 vi.mock("@/lib/observability/report", () => ({ serverError, reportError }));
 
 const inbound = {
@@ -233,6 +238,38 @@ describe("POST /api/inbound/email", () => {
       const res = await deliver(stored({ kind: "business", claimId: "c1" }));
       expect(res.status).toBe(200);
       expect(reportError).toHaveBeenCalledWith(expect.any(String), expect.any(Error), { claimId: "c1", step: "completions" });
+    });
+  });
+
+  describe("AI proposal for the clerk", () => {
+    const deliver = async (result: Record<string, unknown>) => {
+      verifyWebhook.mockReturnValue(received);
+      readInbound.mockResolvedValue(inbound);
+      ingestInbound.mockResolvedValue(result);
+      return post();
+    };
+    beforeEach(() => {
+      after.mockClear();
+      runEmailProposal.mockReset();
+    });
+
+    it("a stored email on a claim schedules the analysis after the response", async () => {
+      const res = await deliver(stored({ kind: "insurer", claimId: "c1" }));
+      expect(res.status).toBe(200);
+      expect(after).toHaveBeenCalledTimes(1);
+      await after.mock.calls[0][0]();
+      expect(runEmailProposal.mock.calls[0][1]).toEqual({ claimId: "c1", emailId: "e1" });
+    });
+
+    it("an email with no claim schedules nothing", async () => {
+      await deliver(stored({ kind: "insurer", claimId: null }));
+      expect(after).not.toHaveBeenCalled();
+    });
+
+    it("a failing analysis does not change the response", async () => {
+      runEmailProposal.mockRejectedValue(new Error("model down"));
+      const res = await deliver(stored({ kind: "insurer", claimId: "c1" }));
+      expect(res.status).toBe(200);
     });
   });
 });

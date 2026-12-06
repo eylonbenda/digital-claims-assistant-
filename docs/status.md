@@ -744,3 +744,32 @@ cd web ; npm run dev
   - Pure helpers live in `lib/email/compose-files.ts`.
 - Not verified in a browser: 019 wasn't applied in dev at build time.
 - Spec: [superpowers/specs/2026-11-30-compose-upload-replace-design.md](superpowers/specs/2026-11-30-compose-upload-replace-design.md), plan: [superpowers/plans/2026-11-30-compose-upload-replace.md](superpowers/plans/2026-11-30-compose-upload-replace.md).
+
+### Done since last sync (2026-12-02 — AI proposal on an insurer email)
+- **No migration.** Behind a new flag, `INSURER_EMAIL_AI=1` (off by default). **Set it in Preview only; Production stays off until the privacy notice names Anthropic as a sub-processor** (the parked privacy item). With the flag off nothing new runs or shows — stored proposals are hidden too, so the flag is a kill switch. A forwarded reply (FW: subject) sends the whole body to the model.
+- **A pending insurer email gets a proposed status.** Once an inbound email is filed on a claim (webhook `POST /api/inbound/email`, or a manual file via `POST /api/emails/[id]/assign`), `after()` runs `runEmailProposal` (`lib/email/propose-run.ts`): one Claude call (`proposeForEmail`, `lib/ai/email-proposal.ts`, `CLAIMS_MODEL`, structured output) reads the email's own text plus the legal targets. The validated result (`parseProposal`, `lib/email/proposal.ts` — illegal target → `unclear`, an amount must appear in the body) is stored as a `claim_events` row `insurer_email_analyzed`, keyed by email + `from_status`. Only `docs_requested` / `approved_awaiting_payment` / `partial_paid` / `paid` / `rejected` are ever proposed — never `appeal` / `legal`. Never throws; a failure is reported and nothing shows.
+- **The email card shows it** (`EmailActions.tsx`, `lib/email/proposal-view.ts`): "הצעה: <status>" + summary + requested items / amount / reason + the email lines it relies on ("מתוך המייל"), and "אישור ועדכון" opens `HandlingDialog` pre-filled (bullet list as the note; paid total = paid so far + this payment, with a breakdown line; rejection reason as the note). It warns when the status needs an evidence document that neither the claim nor the email has. `none` emphasises "no status change"; `unclear` / content-in-attachment show a quiet line. A proposal made at an older status is hidden and re-analysed lazily when the claim page loads.
+- **Measuring.** Applying from the strip adds `proposal: {email_id, edited}` to the `handling_changed` payload. The acceptance query (latest analysis per email vs. `claim_emails.handled_as`) is in the spec.
+- Verified end-to-end in dev (prod build, real model): both proposals produced, dialogs pre-filled, `edited:false` recorded, stale email re-analysed. Running the email UI locally needs the three `EMAIL_*` vars set (dummy values are enough to render) plus the flag.
+- Spec: [superpowers/specs/2026-12-02-insurer-email-analysis-design.md](superpowers/specs/2026-12-02-insurer-email-analysis-design.md), plan: [superpowers/plans/2026-12-02-insurer-email-analysis.md](superpowers/plans/2026-12-02-insurer-email-analysis.md).
+
+### Done since last sync (2026-12-03 — "שליחה למבטחת אחרת": resend a claim to the right insurer)
+- Pilot report: a claim went to הכשרה, which answered that the client isn't insured there. The clerk had filled a new form for שלמה, but couldn't send it. After a send, the "new email" recipient list is locked to addresses already on the claim, and "ביטול שליחה" was worded as a mistake-only undo.
+- `PATCH /api/claims/[id]/handling` now takes `{ redirect: { insurer }, note?, email_id? }`. It is allowed from `sent`/`docs_requested`/`rejected` (`REDIRECT_FROM`, `lib/handling/apply.ts`) and does the following:
+  - clears `handling_status`;
+  - swaps `policy_insurer` (own_policy) or `at_fault_insurer` (third-party tracks) to the new directory key;
+  - unticks the sent milestone and closes open `follow_up_*` tasks;
+  - logs a `claim_events` row `insurer_redirected` (`from`, `from_insurer`, `to_insurer`, `note`).
+  The send tab reopens addressed to the new insurer. Refused for an unknown insurer or the claim's current one.
+- UI: "שליחה למבטחת אחרת" in the status dialog, which jumps to the send tab after. Under a pending insurer email, a "לא מבוטח אצלם — שליחה למבטחת אחרת" button marks that email `handled_as='redirected'` ("טופל: הועבר למבטחת אחרת"). The correspondence timeline shows a "הועבר ממבטחת X למבטחת Y" chip.
+- The send panel warns when the attached accident-notice form was filled for another insurer (`Submission.formInsurer`, own_policy only, since third-party tracks attach the client's own insurer's form by design).
+- **No migration.** `handled_as` is free text. Unit-tested (planner + timeline + compose). Not verified in a browser.
+
+
+### Done since last sync (2026-12-05 — appraiser share link, Part A of `garage-photo-intake.md`)
+- ⚠️ **This branch adds `web/db/migrations/020_claim_shares.sql`. Apply it to dev AND prod (`claims-pilot`).** It creates `claim_shares` (+ RLS via `claim_belongs_to_me`). Deploy-before-migration is safe for everything else: without the table the "שיתוף עם שמאי" card is hidden and `/s/<token>` answers "קישור לא תקף" — but `/api/health` 503s until it is applied.
+- **`/s/[token]`** — a no-login page for the appraiser: the claim's car photos (lightbox + download) and the vehicle's plate/make/model/year, nothing about the people. He can upload his report there; it is filed as `appraiser_report` and gets the same follow-ups as a clerk's upload (task engine, soft replace, amount suggestion on a demand claim).
+- **Files tab → "שיתוף עם שמאי"** (`ShareWithAppraiser.tsx`): create / copy / send by WhatsApp / revoke. One active link per claim, 30-day expiry; creating again rotates it.
+- Exposure is an allow-list (`SHARED_DOC_TYPES` = `car_photo`) in `lib/shares/share.ts`. Uploads are capped at 10 per link; there is no rate limiting.
+- Unit-tested (share rules + the report route). The appraiser page and the dashboard card were rendered in a browser against a **stubbed** Supabase — **not** verified against a real database, and the dashboard create/revoke round-trip was not exercised (020 wasn't applied in dev at build time).
+- Origin + Part B (garage capture link, not built): [garage-photo-intake.md](garage-photo-intake.md).

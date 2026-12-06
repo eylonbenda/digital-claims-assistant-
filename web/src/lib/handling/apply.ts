@@ -4,6 +4,12 @@ import { effectiveHandling } from "./effective";
 import { isHandlingStatus, type HandlingStatus } from "./types";
 import { REQUIREMENT_ERROR } from "./copy";
 import { FOLLOW_UP_AFTER, followUpKeyFor } from "./followup";
+import { INSURER_DIRECTORY } from "@/lib/submission/directory";
+
+// Where "send to another insurer" is offered: the claim reached an insurer that
+// turned out to be the wrong one ("הלקוח לא מבוטח אצלנו"). Past these the claim is
+// in a real dispute (appeal, legal) or paid — redirecting it would erase that.
+export const REDIRECT_FROM: ReadonlySet<HandlingStatus> = new Set(["sent", "docs_requested", "rejected"]);
 
 export type Lawyer = { name: string; phone?: string; email?: string };
 
@@ -20,13 +26,20 @@ export type HandlingInput = {
   close?: { reason: ClosureReason; note?: string };
   // Correction path: undo a mistaken "sent" (only while still at sent).
   revert?: boolean;
+  // Wrong insurer: back to "not sent" with the claim's insurer swapped, so the
+  // send panel reopens addressed to the right one. Value = INSURER_DIRECTORY key.
+  redirect?: { insurer: string };
   note?: string;
   lawyer?: Lawyer;
+  // Set when the clerk applied an AI email proposal: whether she changed it first.
+  proposal?: { emailId: string; edited: boolean };
   current: {
     handling_status: string | null;
     checklist_state: Record<string, boolean> | null;
     claim_type: ClaimType;
     status: ClaimStatus | string;
+    policy_insurer?: string | null;
+    at_fault_insurer?: string | null;
   };
   docs: { type: string }[];
   now: Date;
@@ -76,6 +89,29 @@ export function planHandlingUpdate(input: HandlingInput): { error: string } | Ha
     };
   }
 
+  if (input.redirect) {
+    if (!from || !REDIRECT_FROM.has(from)) {
+      return { error: "שליחה למבטחת אחרת אפשרית רק אחרי שליחה, לפני ערעור או תשלום" };
+    }
+    const insurer = input.redirect.insurer;
+    if (!Object.hasOwn(INSURER_DIRECTORY, insurer)) return { error: "מבטחת לא מוכרת" };
+    // Own-policy claims go to the client's insurer; both third-party tracks to the at-fault one.
+    const column = current.claim_type === "own_policy" ? "policy_insurer" : "at_fault_insurer";
+    const previous = current[column] ?? null;
+    if (previous === insurer) return { error: "זו כבר המבטחת של התיק — בחרו מבטחת אחרת" };
+    const milestone = sentMilestoneFor(current.claim_type);
+    const note = input.note?.trim();
+    return {
+      update: { handling_status: null, handling_status_changed_at: now.toISOString(), [column]: insurer },
+      event: {
+        type: "insurer_redirected",
+        payload: { from, from_insurer: previous, to_insurer: insurer, ...(note ? { note } : {}) },
+      },
+      ...(milestone ? { milestoneUntick: milestone } : {}),
+      completeFollowUps: true,
+    };
+  }
+
   if (!isHandlingStatus(input.to)) return { error: "סטטוס יעד לא מוכר" };
   const to = input.to;
   // "sent" is only ever set by the confirm route (which also ticks the
@@ -104,7 +140,12 @@ export function planHandlingUpdate(input: HandlingInput): { error: string } | Ha
     },
     event: {
       type: "handling_changed",
-      payload: { from, to, ...(note ? { note } : {}) },
+      payload: {
+        from,
+        to,
+        ...(note ? { note } : {}),
+        ...(input.proposal ? { proposal: { email_id: input.proposal.emailId, edited: input.proposal.edited } } : {}),
+      },
     },
   };
   // What the insurer asked for must stay in front of the handler until it is answered —

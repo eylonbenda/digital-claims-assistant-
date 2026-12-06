@@ -3,18 +3,30 @@
 // docs/superpowers/specs/2026-11-28-email-timeline-design.md §2.
 import { isHandlingStatus, type HandlingStatus } from "@/lib/handling/types";
 import type { EmailRow } from "./load";
+import { INSURER_DIRECTORY } from "@/lib/submission/directory";
 import { isAutoEmail, isBusinessReply, isPendingEmail, type PendingClaim } from "./pending";
 
 export type TimelineEvent = {
-  type: "submission_confirmed" | "handling_changed";
+  type: "submission_confirmed" | "handling_changed" | "insurer_redirected";
   created_at: string;
-  payload_json: { to?: string; note?: string; email_id?: string } | null;
+  payload_json: {
+    to?: string;
+    note?: string;
+    email_id?: string;
+    // insurer_redirected only — INSURER_DIRECTORY keys.
+    from_insurer?: string | null;
+    to_insurer?: string;
+  } | null;
 };
 
 export type TimelineItem =
   | { kind: "email"; at: string; email: EmailRow; pending: boolean; auto: boolean; ours: boolean }
   | { kind: "status"; at: string; to: HandlingStatus; note: string | null }
+  // The claim moved to another insurer: the mail above it went to the wrong one.
+  | { kind: "redirect"; at: string; from: string | null; to: string; note: string | null }
   | { kind: "gap"; days: number; waiting: boolean };
+
+const insurerLabel = (key: string) => INSURER_DIRECTORY[key]?.label ?? key;
 
 /** Waits shorter than this many days are not worth a separator. */
 export const GAP_DAYS = 3;
@@ -43,6 +55,15 @@ export function buildTimeline(
       pending: isPendingEmail(email, opts.claim), auto: isAutoEmail(email), ours: isBusinessReply(email),
     })),
     ...events.flatMap((e): Entry[] => {
+      if (e.type === "insurer_redirected") {
+        const to = e.payload_json?.to_insurer;
+        if (!to) return [];
+        return [{
+          kind: "redirect", at: e.created_at, to: insurerLabel(to),
+          from: e.payload_json?.from_insurer ? insurerLabel(e.payload_json.from_insurer) : null,
+          note: e.payload_json?.note ?? null,
+        }];
+      }
       const to = e.type === "submission_confirmed" ? "sent" : e.payload_json?.to;
       if (!to || !isHandlingStatus(to)) return [];
       // A status set from an email is already told on that email's bubble
@@ -99,6 +120,7 @@ export function timelineKeys(items: TimelineItem[]): string[] {
   const seen = new Map<string, number>();
   const base = items.map((it) => {
     if (it.kind === "email") return `email-${it.email.id}`;
+    if (it.kind === "redirect") return `redirect-${it.at}-${it.to}`;
     if (it.kind === "status") {
       const k = `status-${it.at}-${it.to}`;
       const n = seen.get(k) ?? 0;
