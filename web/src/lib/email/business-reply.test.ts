@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { EmailRow } from "./load";
-import { completionsFromBusinessReply, insurerAddresses, reachedInsurer, realAttachmentCount } from "./business-reply";
+import { completionsFromBusinessReply, insurerAddresses, reachedInsurer, realAttachmentCount, replyRecipients } from "./business-reply";
 
 const INSURER = "claims@insurer.example.com";
 const allowed = new Set([INSURER]);
@@ -102,5 +102,20 @@ describe("insurerAddresses", () => {
       [],
     );
     expect(set.size).toBe(0);
+  });
+});
+
+describe("replyRecipients", () => {
+  it("bare, deduped, lower-cased addresses, insurer ones marked; Cc drops what To has", () => {
+    const r = replyRecipients(
+      { to_addrs: ['"Dana" <CLAIMS@Insurer.example.com>', "me@in.example.com"], cc_addrs: ["office@garage.example.com", "office@garage.example.com", "me@in.example.com"] },
+      allowed,
+    );
+    expect(r.to).toEqual([{ address: INSURER, insurer: true }, { address: "me@in.example.com", insurer: false }]);
+    expect(r.cc).toEqual([{ address: "office@garage.example.com", insurer: false }]);
+  });
+
+  it("empty lists stay empty", () => {
+    expect(replyRecipients({ to_addrs: [], cc_addrs: [] }, allowed)).toEqual({ to: [], cc: [] });
   });
 });

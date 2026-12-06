@@ -13,8 +13,25 @@ import TimelineExpand from "./TimelineExpand";
 import UnassignEmail from "./UnassignEmail";
 import { ComposeLauncher, type ComposeDocument } from "./ComposeEmail";
 import { replyRecipient, replySubject } from "@/lib/email/compose-send";
-import { reachedInsurer } from "@/lib/email/business-reply";
+import { reachedInsurer, replyRecipients, type Recipient } from "@/lib/email/business-reply";
 import { addressOf } from "@/lib/email/classify";
+
+// One "אל:" / "עותק:" row of a business reply, the insurer's addresses marked.
+function RecipientLine({ label, list }: { label: string; list: Recipient[] }) {
+  if (list.length === 0) return null;
+  return (
+    <p className="text-xs text-muted">
+      {label}{" "}
+      {list.map((r, i) => (
+        <span key={r.address}>
+          {i > 0 && ", "}
+          <bdi dir="ltr">{r.address}</bdi>
+          {r.insurer && <span className="ms-1 font-medium text-emerald-700">✓ {C.insurerMark}</span>}
+        </span>
+      ))}
+    </p>
+  );
+}
 
 type Props = {
   emails: EmailRow[];
@@ -149,6 +166,7 @@ export default function ClaimTimeline(p: Props) {
     const unassign = canUnassign(e) ? <UnassignEmail emailId={e.id} /> : null;
 
     if (item.ours) {
+      const recipients = replyRecipients(e, insurerAddresses);
       // Set when this reply carried the completions and moved the claim (inbound webhook).
       const statusNote =
         e.handled_as && isHandlingStatus(e.handled_as) ? `${C.handledAs} ${HANDLING_LABEL[e.handled_as]}` : null;
@@ -161,6 +179,8 @@ export default function ClaimTimeline(p: Props) {
             <span className="text-xs text-muted">{time}</span>
           </div>
           {displaySubject(e.subject) && <p className="truncate text-xs text-muted" dir="auto">{displaySubject(e.subject)}</p>}
+          <RecipientLine label={C.replyTo} list={recipients.to} />
+          <RecipientLine label={C.replyCc} list={recipients.cc} />
           {own && <p className="mt-2 whitespace-pre-wrap break-words text-sm text-ink" dir="auto">{own}</p>}
           {quoted && (
             <details className="mt-1">
@@ -168,12 +188,20 @@ export default function ClaimTimeline(p: Props) {
               <p className="mt-2 whitespace-pre-wrap break-words text-xs text-muted" dir="auto">{quoted}</p>
             </details>
           )}
+          {e.attachments_dropped && (
+            <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              {C.attachmentsDropped}
+            </p>
+          )}
           <EmailAttachments attachments={e.attachments} body={e.text_body} />
           {/* No known insurer address → nothing to judge against, no warning. */}
           {insurerAddresses.size > 0 && !reachedInsurer(e, insurerAddresses) && (
-            <p className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
-              {C.notToInsurer}
-            </p>
+            <div className="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">
+              <p>{C.notToInsurer}</p>
+              <p className="mt-1">
+                {C.insurerKnownAt} <bdi dir="ltr">{[...insurerAddresses].join(", ")}</bdi>
+              </p>
+            </div>
           )}
           {(statusNote || unassign) && (
             <div className="mt-3 space-y-2 border-t border-brand/20 pt-3">
