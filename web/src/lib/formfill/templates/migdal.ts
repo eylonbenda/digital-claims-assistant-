@@ -172,6 +172,9 @@ const migdal: Template = {
       options: { yes: [424, 333] },
     },
     { key: "garage.name", page: 2, right: 300, y: 336, size: 9 },
+    // ט. "אני ממנה את השמאי ________ אשר יבצע את אומדן הנזק." — blank line from the label's
+    // left end (x≈353, label baseline 316 — text sits 3pt above, like garage.name) to "אשר" (x≈139).
+    { key: "assessor_name", page: 2, right: 347, y: 319, size: 9 },
     // Signature block at page bottom — two boxes found via mupdf pixel-scan
     // (dark-pixel edges at scale=8): signature box x=[31,143.5], date box
     // x=[465.6,541.5], both y=[101.9,130.3]. Labels "חתימת המבוטח" / "תאריך"
