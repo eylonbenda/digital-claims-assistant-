@@ -776,6 +776,6 @@ cd web ; npm run dev
 - Origin + Part B (garage capture link, not built): [garage-photo-intake.md](garage-photo-intake.md).
 
 ### Done since last sync (2026-12-09 — מגדל prints the assessor)
-- Follow-up to the pilot report on unsaved שמאי / licence fields: every template lacking `assessor_name`, `driver.license_number` or `driver.license_date` was checked against its source PDF. The only real mapping gap was **מגדל's "אני ממנה את השמאי ____ אשר יבצע את אומדן הנזק"** (page 3, section ט) — now mapped in `web/src/lib/formfill/templates/migdal.ts` and render-checked. The checkbox in front of that line is left for the clerk.
+- Follow-up to the pilot report on unsaved שמאי / licence fields: every template lacking `assessor_name`, `driver.license_number` or `driver.license_date` was checked against its source PDF. The only real mapping gap was **מגדל's "אני ממנה את השמאי ____ אשר יבצע את אומדן הנזק"** (page 3, section ט) — now mapped in `web/src/lib/formfill/templates/migdal.ts` and render-checked. The checkbox in front of that line is ticked whenever an assessor is named — via a new `ifSet` flag on `CheckboxField` (`web/src/lib/formfill/engine.ts`): any non-empty value ticks `options.yes`.
 - The rest have no box on the form (list in [form-field-map.md](form-field-map.md), "שדות שאין להם תיבה"). הפניקס's "תוקף רשיון מ:" is validity, not issue date, and stays unmapped.
 - **No migration.** Template coordinates only.
