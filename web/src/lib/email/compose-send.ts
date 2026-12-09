@@ -4,6 +4,7 @@ import { addressOf } from "./classify";
 import { inboundAddress } from "./config";
 import { EMAIL_COPY } from "./copy";
 import type { EmailRow } from "./load";
+import { extractShortIds } from "./match";
 import { MAX_BODY_CHARS, SEND_ERROR, fromHeader, type SendPlan } from "./send";
 
 export type ReplySource = Pick<
@@ -44,9 +45,21 @@ export function allowedRecipients(
 // Only the reply family counts as "already a reply"; FW:/Fwd:/העבר: still get RE:.
 const REPLY_FAMILY = /^\s*(re|aw|השב|תשובה)\s*:/i;
 
-export function replySubject(subject: string): string {
+/**
+ * The subject of a reply from the claim. Ends with the claim's short id (as
+ * buildSubject does) unless it already carries it: an insurer's own subject
+ * ("תגובה על פנייתך") has none, and its answer to us is then matched only by
+ * thread, which a mail gateway that rebuilds messages can break (weSure, 2026-12-06).
+ */
+export function replySubject(subject: string, claimId: string): string {
   const s = subject.trim().replace(/^\[OpenTik\]\s+/, "").trim();
-  return REPLY_FAMILY.test(s) ? s : `RE: ${s}`;
+  return withClaimId(REPLY_FAMILY.test(s) ? s : `RE: ${s}`, claimId);
+}
+
+function withClaimId(subject: string, claimId: string): string {
+  const shortId = claimId.slice(0, 8).toLowerCase();
+  if (!shortId || extractShortIds(subject).includes(shortId)) return subject;
+  return `${subject} — ${shortId}`;
 }
 
 export { MAX_BODY_CHARS };
@@ -69,6 +82,7 @@ export function replyRecipient(src: ReplySource): string {
 }
 
 export function planClaimEmail(input: {
+  claimId: string;
   business: { name: string | null; claimsMailbox: string | null; inboundAlias: string | null };
   inboundDomain: string;
   mode: ClaimEmailMode;
@@ -111,7 +125,7 @@ export function planClaimEmail(input: {
     replyTo: address,
     to,
     cc: mailbox ? [mailbox] : [],
-    subject: reply ? replySubject(reply.subject) : (fresh?.subject ?? ""),
+    subject: reply ? replySubject(reply.subject, input.claimId) : (fresh?.subject ?? ""),
     text: input.body,
     headers,
     messageId,

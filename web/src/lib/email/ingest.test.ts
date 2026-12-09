@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { INBOUND_MAX_BYTES } from "./budget";
 import { FORWARD_HEADER } from "./classify";
 import { ingestInbound, type AttachmentRow, type EmailRow, type EmailStore } from "./ingest";
+import type { InsurerRef } from "./insurer-ref";
 import { ACK_WINDOW_MS, type RecentEmail } from "./match";
 import type { InboundEmail } from "./types";
 
@@ -24,11 +25,18 @@ function fakeStore(over: Partial<EmailStore> = {}): Fake {
     levi: { id: "agent-levi", claims_mailbox: null },
   };
   const claims: Record<string, string[]> = { "agent-cohen": [CLAIM], "agent-levi": [OTHER_CLAIM] };
+  // Insurer numbers the clerk stored (migration 022): both claims hold the same claim
+  // number, each at its own business.
+  const refs: Record<string, InsurerRef[]> = {
+    "agent-cohen": [{ claimId: CLAIM, claimNumber: "0261200030296", policyNumber: "110569813526", closed: false }],
+    "agent-levi": [{ claimId: OTHER_CLAIM, claimNumber: "0261200030296", policyNumber: null, closed: false }],
+  };
   const store: Fake = {
     emails: [], attachments: [], uploads: [], sent: [],
     hasProviderId: async (id) => store.emails.some((e) => e.provider_id === id),
     agentByAlias: async (alias) => agents[alias] ?? null,
     claimIds: async (agentId) => claims[agentId] ?? [],
+    insurerRefs: async (agentId) => refs[agentId] ?? [],
     threadIndex: async (agentId) =>
       new Map(
         store.emails
@@ -107,6 +115,37 @@ describe("ingestInbound", () => {
     const store = fakeStore();
     const result = await ingestInbound(email({ subject: "תביעה 2026/4471 — עדכון" }), store, opts);
     expect(result).toMatchObject({ outcome: "stored", claimId: null });
+  });
+
+  describe("insurer system mail with only the insurer's numbers (Shlomo, 2026-12-03)", () => {
+    const shlomo = (subject: string, to = "cohen@in.example.com") =>
+      email({ from: "claims@shlomo-bit.co.il", to: [to], subject, text: null, messageId: "<crm@shlomo-bit.co.il>" });
+
+    it("files it on the claim holding the number, leading zero or not", async () => {
+      const store = fakeStore();
+      const result = await ingestInbound(shlomo("261200030296 CRM:0494000011926"), store, opts);
+      expect(result).toMatchObject({ outcome: "stored", claimId: CLAIM });
+      expect(store.emails[0]).toMatchObject({ claim_id: CLAIM, match_method: "insurer_number" });
+    });
+
+    it("files a policy-number-only letter on the open claim with that policy", async () => {
+      const store = fakeStore();
+      const result = await ingestInbound(shlomo("מכתב דרישת מסמכים 110569813526"), store, opts);
+      expect(result).toMatchObject({ claimId: CLAIM });
+    });
+
+    it("only looks at the receiving business's claims", async () => {
+      const store = fakeStore();
+      await ingestInbound(shlomo("261200030296", "levi@in.example.com"), store, opts);
+      expect(store.emails[0]).toMatchObject({ agent_id: "agent-levi", claim_id: OTHER_CLAIM });
+    });
+
+    it("leaves it in the inbox when no claim holds the number", async () => {
+      const store = fakeStore({ insurerRefs: async () => [] });
+      const result = await ingestInbound(shlomo("261200030296 CRM:0494000011926"), store, opts);
+      expect(result).toMatchObject({ outcome: "stored", claimId: null });
+      expect(store.emails[0].match_method).toBeNull();
+    });
   });
 
   it("follows a thread once its first message is on a claim", async () => {

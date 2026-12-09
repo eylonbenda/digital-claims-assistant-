@@ -71,6 +71,12 @@ claims          (id, agent_id → agents, client_name, client_phone,
                  -- demand_amount/paid_amount: what was demanded from the insurer /
                  --   what was paid, typed by hand; feed the money lines on
                  --   /dashboard/overview (web/src/lib/handling/amounts.ts)
+                 -- insurer_claim_number/insurer_policy_number (migration 022): the
+                 --   insurer's own numbers, as the clerk typed them. Inbound mail whose
+                 --   subject carries one (digits, leading zeros stripped) is filed on
+                 --   the one claim holding it — match_method 'insurer_number'
+                 --   (web/src/lib/email/insurer-ref.ts). A policy number counts only on
+                 --   open claims: the client's next accident is on the same policy.
 claim_shares (id, claim_id → claims, token (unique), created_at,
               expires_at, revoked_at)
                  -- migration 020: the appraiser's read-only link (/s/<token>).
@@ -157,10 +163,14 @@ claim_emails    (id, agent_id → agents, claim_id → claims (nullable),
                  -- email sent to insurers and what comes back (migration 013, email
                  --   relay phase 1). direction: outbound | inbound · kind: business |
                  --   insurer | other · claim_id null = not yet filed on a claim ·
-                 --   match_method: subject_id | thread | auto_ack | manual (migration 016:
+                 --   match_method: subject_id | thread | auto_ack | insurer_number | manual (subject_id
+                 --   also covers the short id on a quoted Subject:/נושא: line in the
+                 --   body; migration 016:
                  --   auto_ack — an insurer's automatic acknowledgement reply, filed by
                  --   timing on the claim just sent to its address, see matchAck() in
-                 --   web/src/lib/email/match.ts) · provider_id is the
+                 --   web/src/lib/email/match.ts; migration 022: insurer_number — the
+                 --   subject carries an insurer claim/policy number stored on one claim)
+                 --   · provider_id is the
                  --   provider's id — the idempotency key for a repeat webhook delivery ·
                  --   delivery_failed is set by a provider bounce/failed webhook event on
                  --   the matching outbound row, which also opens a manual task

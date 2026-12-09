@@ -28,6 +28,8 @@ import { consentFormReady } from "@/lib/formfill/consent";
 import AgentDocUpload from "./AgentDocUpload";
 import DocDropZone from "./DocDropZone";
 import AmountsCard from "./AmountsCard";
+import InsurerNumbersCard from "./InsurerNumbersCard";
+import { statedRef } from "@/lib/email/insurer-ref";
 import AppraiserSuggestion from "./AppraiserSuggestion";
 import { EV_EXTRACTED, EV_RESOLVED, isSourceDocType, pendingSuggestion } from "@/lib/demand/appraiser-suggestion";
 import { toAmount } from "@/lib/handling/amounts";
@@ -182,6 +184,19 @@ export default async function ClaimDetailPage({
         demand_amount: toAmount(amountRow?.demand_amount),
         paid_amount: toAmount(amountRow?.paid_amount),
       };
+
+  // The insurer's claim/policy number, read on its own and best-effort: until
+  // migration 022 is applied the columns do not exist, and that hides the card.
+  const { data: refRow, error: refErr } = await supabase
+    .from("claims")
+    .select("insurer_claim_number, insurer_policy_number")
+    .eq("id", id)
+    .maybeSingle();
+  if (refErr) {
+    console.error(
+      `claim insurer numbers read failed (${refErr.message}) — card hidden. Check that migration 022_claim_insurer_numbers.sql has been applied to this database.`,
+    );
+  }
 
   // The appraiser link, read on its own and best-effort: until migration 020 is
   // applied the table does not exist, and that must hide the card, not break the page.
@@ -490,6 +505,23 @@ export default async function ClaimDetailPage({
       Promise.all(stale.map((emailId) => runEmailProposal(createServiceClient(), { claimId: claim.id, emailId }))),
     );
   }
+  // What the insurer's mail on this claim states as its claim / policy number, offered
+  // in the card for the clerk to confirm.
+  const insurerTexts = claimEmails
+    .filter((e) => e.direction === "inbound" && e.kind !== "business")
+    .flatMap((e) => [e.subject, e.text_body]);
+  const insurerNumbers = refErr
+    ? null
+    : {
+        values: {
+          insurer_claim_number: (refRow?.insurer_claim_number as string | null) ?? null,
+          insurer_policy_number: (refRow?.insurer_policy_number as string | null) ?? null,
+        },
+        suggested: {
+          insurer_claim_number: statedRef(insurerTexts, "claim"),
+          insurer_policy_number: statedRef(insurerTexts, "policy"),
+        },
+      };
   const evidenceOnClaim = {
     payment_notice: (rows ?? []).some((r) => r.type === "payment_notice"),
     rejection_letter: (rows ?? []).some((r) => r.type === "rejection_letter"),
@@ -700,6 +732,14 @@ export default async function ClaimDetailPage({
                 </section>
 
                 {amounts && <AmountsCard claimId={claim.id} amounts={amounts} />}
+
+                {insurerNumbers && (
+                  <InsurerNumbersCard
+                    claimId={claim.id}
+                    values={insurerNumbers.values}
+                    suggested={insurerNumbers.suggested}
+                  />
+                )}
 
                 <section>
                   <h2 className="mb-3 text-base font-bold text-zinc-900">

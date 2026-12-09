@@ -97,7 +97,7 @@ export default function ClaimTimeline(p: Props) {
       <ComposeLauncher
         {...compose}
         label={C.reply}
-        mode={{ replyTo: { emailId: e.id, to: replyRecipient(e), subject: replySubject(e.subject ?? "") } }}
+        mode={{ replyTo: { emailId: e.id, to: replyRecipient(e), subject: replySubject(e.subject ?? "", p.claimId) } }}
       />
     ) : null;
 
