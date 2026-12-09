@@ -164,6 +164,7 @@ export async function POST(
   });
 
   const planInput = {
+    claimId: id,
     business: {
       name: (me.name as string | null) ?? null,
       claimsMailbox: (me.claims_mailbox as string | null) ?? null,

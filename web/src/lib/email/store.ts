@@ -45,6 +45,27 @@ export function supabaseEmailStore(svc: SupabaseClient): EmailStore {
       if (error) throw error;
       return (data ?? []).map((c) => c.id as string);
     },
+    async insurerRefs(agentId) {
+      const { data, error } = await svc
+        .from("claims").select("id, status, insurer_claim_number, insurer_policy_number")
+        .eq("agent_id", agentId)
+        .or("insurer_claim_number.not.is.null,insurer_policy_number.not.is.null");
+      if (error) {
+        // Before migration 022 the columns do not exist: match as before rather than
+        // fail every inbound message. Any other error is thrown (see above).
+        if (isMissingColumn(error)) {
+          console.error(`insurer numbers read failed (${error.message}) — check that migration 022_claim_insurer_numbers.sql has been applied.`);
+          return [];
+        }
+        throw error;
+      }
+      return (data ?? []).map((c) => ({
+        claimId: c.id as string,
+        claimNumber: (c.insurer_claim_number as string | null) ?? null,
+        policyNumber: (c.insurer_policy_number as string | null) ?? null,
+        closed: c.status === "closed",
+      }));
+    },
     async threadIndex(agentId) {
       const { data, error } = await svc
         .from("claim_emails").select("message_id, claim_id")

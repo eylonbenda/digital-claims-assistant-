@@ -25,7 +25,10 @@ const src: ReplySource = {
   references: ["<m1@fnx.co.il>", "<m2@garage.co.il>"],
 };
 
+const CLAIM = "6e7e3dc4-1111-2222-3333-444455556666";
+
 const base = {
+  claimId: CLAIM,
   business,
   inboundDomain: DOMAIN,
   allowed: new Set(["claims@fnx.co.il", "other@fnx.co.il"]),
@@ -36,22 +39,33 @@ const base = {
 
 describe("replySubject", () => {
   it("strips the OpenTik tag and keeps an existing prefix", () => {
-    expect(replySubject("[OpenTik] RE:[זהירות מייל חיצוני] : הודעה — 6e7e3dc4")).toBe(
+    expect(replySubject("[OpenTik] RE:[זהירות מייל חיצוני] : הודעה — 6e7e3dc4", CLAIM)).toBe(
       "RE:[זהירות מייל חיצוני] : הודעה — 6e7e3dc4",
     );
-    expect(replySubject("Re: x")).toBe("Re: x");
-    expect(replySubject("השב: x")).toBe("השב: x");
+    expect(replySubject("Re: x", CLAIM)).toBe("Re: x — 6e7e3dc4");
+    expect(replySubject("השב: x", CLAIM)).toBe("השב: x — 6e7e3dc4");
   });
   it("trims, and recognises spaced or odd-cased prefixes", () => {
-    expect(replySubject("  Re : x")).toBe("Re : x");
-    expect(replySubject("  [OpenTik]  x ")).toBe("RE: x");
-    expect(replySubject("  x")).toBe("RE: x");
-    expect(replySubject("FW: x")).toBe("RE: FW: x");
-    expect(replySubject("העבר: x")).toBe("RE: העבר: x");
-    expect(replySubject("AW: x")).toBe("AW: x");
+    expect(replySubject("  Re : x", CLAIM)).toBe("Re : x — 6e7e3dc4");
+    expect(replySubject("  [OpenTik]  x ", CLAIM)).toBe("RE: x — 6e7e3dc4");
+    expect(replySubject("  x", CLAIM)).toBe("RE: x — 6e7e3dc4");
+    expect(replySubject("FW: x", CLAIM)).toBe("RE: FW: x — 6e7e3dc4");
+    expect(replySubject("העבר: x", CLAIM)).toBe("RE: העבר: x — 6e7e3dc4");
+    expect(replySubject("AW: x", CLAIM)).toBe("AW: x — 6e7e3dc4");
   });
   it("adds RE: otherwise", () => {
-    expect(replySubject("x")).toBe("RE: x");
+    expect(replySubject("x", CLAIM)).toBe("RE: x — 6e7e3dc4");
+  });
+});
+
+describe("replySubject — claim id", () => {
+  const OTHER = "a9f45ede-0000-0000-0000-000000000000";
+  it("adds the claim's short id when the subject lacks it, once", () => {
+    expect(replySubject("תגובה על פנייתך", OTHER)).toBe("RE: תגובה על פנייתך — a9f45ede");
+    expect(replySubject("RE: תגובה על פנייתך — A9F45EDE", OTHER)).toBe("RE: תגובה על פנייתך — A9F45EDE");
+  });
+  it("a thread carrying another claim's id still gets its own", () => {
+    expect(replySubject("הודעה — 6e7e3dc4", OTHER)).toBe("RE: הודעה — 6e7e3dc4 — a9f45ede");
   });
 });
 

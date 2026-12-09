@@ -29,6 +29,8 @@ import { consentFormReady } from "@/lib/formfill/consent";
 import AgentDocUpload from "./AgentDocUpload";
 import DocDropZone from "./DocDropZone";
 import AmountsCard from "./AmountsCard";
+import InsurerNumbersCard from "./InsurerNumbersCard";
+import { statedRef } from "@/lib/email/insurer-ref";
 import AppraiserSuggestion from "./AppraiserSuggestion";
 import { EV_EXTRACTED, EV_RESOLVED, isSourceDocType, pendingSuggestion } from "@/lib/demand/appraiser-suggestion";
 import { toAmount } from "@/lib/handling/amounts";
@@ -51,6 +53,12 @@ import type { TimelineEvent } from "@/lib/email/timeline";
 import { bundledIn } from "@/lib/claims/shared-files";
 import { loadClaimEmails, loadEmailFeature } from "@/lib/email/load";
 import { isPendingEmail, noteHeadline } from "@/lib/email/pending";
+import {
+  EV_EMAIL_ANALYZED,
+  proposalsForClaim,
+  type ProposalEvent,
+} from "@/lib/email/proposal";
+import { insurerEmailAiEnabled, runEmailProposal } from "@/lib/email/propose-run";
 import { addressOf } from "@/lib/email/classify";
 import { allowedRecipients } from "@/lib/email/compose-send";
 import { sendCutoff } from "@/lib/email/compose-files";
@@ -177,6 +185,19 @@ export default async function ClaimDetailPage({
         demand_amount: toAmount(amountRow?.demand_amount),
         paid_amount: toAmount(amountRow?.paid_amount),
       };
+
+  // The insurer's claim/policy number, read on its own and best-effort: until
+  // migration 022 is applied the columns do not exist, and that hides the card.
+  const { data: refRow, error: refErr } = await supabase
+    .from("claims")
+    .select("insurer_claim_number, insurer_policy_number")
+    .eq("id", id)
+    .maybeSingle();
+  if (refErr) {
+    console.error(
+      `claim insurer numbers read failed (${refErr.message}) — card hidden. Check that migration 022_claim_insurer_numbers.sql has been applied to this database.`,
+    );
+  }
 
   // The appraiser link, read on its own and best-effort: until migration 020 is
   // applied the table does not exist, and that must hide the card, not break the page.
@@ -464,9 +485,48 @@ export default async function ClaimDetailPage({
         .from("claim_events")
         .select("type, created_at, payload_json")
         .eq("claim_id", claim.id)
-        .in("type", ["submission_confirmed", "handling_changed", "insurer_redirected"])
+        .in("type", ["submission_confirmed", "handling_changed", "insurer_redirected", EV_EMAIL_ANALYZED])
     : { data: null };
-  const timelineEvents = (timelineEventRows ?? []) as TimelineEvent[];
+  const timelineEvents = (timelineEventRows ?? []).filter(
+    (e) => e.type !== EV_EMAIL_ANALYZED,
+  ) as TimelineEvent[];
+  // AI proposals on the emails still waiting for the clerk (spec 2026-12-02). Only
+  // showable ones reach the UI; a proposal made from a status the claim has since
+  // left is re-run after the response, never during the render.
+  const proposalEvents = (timelineEventRows ?? []).filter((e) => e.type === EV_EMAIL_ANALYZED) as ProposalEvent[];
+  const pendingClaim = { handlingEffective, closed: claim.status === "closed" };
+  const { proposals: emailProposals, stale } = proposalsForClaim(
+    proposalEvents,
+    claimEmails,
+    pendingClaim,
+    insurerEmailAiEnabled(),
+  );
+  if (stale.length) {
+    after(() =>
+      Promise.all(stale.map((emailId) => runEmailProposal(createServiceClient(), { claimId: claim.id, emailId }))),
+    );
+  }
+  // What the insurer's mail on this claim states as its claim / policy number, offered
+  // in the card for the clerk to confirm.
+  const insurerTexts = claimEmails
+    .filter((e) => e.direction === "inbound" && e.kind !== "business")
+    .flatMap((e) => [e.subject, e.text_body]);
+  const insurerNumbers = refErr
+    ? null
+    : {
+        values: {
+          insurer_claim_number: (refRow?.insurer_claim_number as string | null) ?? null,
+          insurer_policy_number: (refRow?.insurer_policy_number as string | null) ?? null,
+        },
+        suggested: {
+          insurer_claim_number: statedRef(insurerTexts, "claim"),
+          insurer_policy_number: statedRef(insurerTexts, "policy"),
+        },
+      };
+  const evidenceOnClaim = {
+    payment_notice: (rows ?? []).some((r) => r.type === "payment_notice"),
+    rejection_letter: (rows ?? []).some((r) => r.type === "rejection_letter"),
+  };
   // Compose (reply / new email): the addresses already on the claim — the same set the
   // send route enforces — and the files the clerk can attach (the server enforces the size budget).
   const confirmedRecipients = timelineEventRows
@@ -674,6 +734,14 @@ export default async function ClaimDetailPage({
 
                 {amounts && <AmountsCard claimId={claim.id} amounts={amounts} />}
 
+                {insurerNumbers && (
+                  <InsurerNumbersCard
+                    claimId={claim.id}
+                    values={insurerNumbers.values}
+                    suggested={insurerNumbers.suggested}
+                  />
+                )}
+
                 <section>
                   <h2 className="mb-3 text-base font-bold text-zinc-900">
                     משימות
@@ -700,6 +768,8 @@ export default async function ClaimDetailPage({
                   claimClosed={claim.status === "closed"}
                   demandAmount={amounts?.demand_amount ?? null}
                   paidSoFar={amounts?.paid_amount ?? null}
+                  proposals={emailProposals}
+                  evidenceOnClaim={evidenceOnClaim}
                   documents={composeDocuments}
                   composeSentCutoff={composeSentCutoff}
                   knownDocIds={composeKnownDocIds}
@@ -802,6 +872,8 @@ export default async function ClaimDetailPage({
                   claimClosed={claim.status === "closed"}
                   demandAmount={amounts?.demand_amount ?? null}
                   paidSoFar={amounts?.paid_amount ?? null}
+                  proposals={emailProposals}
+                  evidenceOnClaim={evidenceOnClaim}
                   documents={composeDocuments}
                   composeSentCutoff={composeSentCutoff}
                   knownDocIds={composeKnownDocIds}

@@ -1,4 +1,6 @@
+import { after } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { runEmailProposal } from "@/lib/email/propose-run";
 import { OUTBOUND_MAX_BYTES, overBudget } from "@/lib/email/budget";
 import { FORWARD_HEADER } from "@/lib/email/classify";
 import { emailConfig, type EmailConfig } from "@/lib/email/config";
@@ -110,6 +112,13 @@ export async function POST(request: Request) {
         } catch (err) {
           await reportError(WHERE, err, { claimId: result.claimId, step: "completions" });
         }
+      }
+      // The AI proposal for the clerk, after the response: it must never hold or fail
+      // the webhook. runEmailProposal decides eligibility and never throws.
+      if (result.claimId) {
+        const claimId = result.claimId;
+        const emailId = result.emailId;
+        after(() => runEmailProposal(createServiceClient(), { claimId, emailId }));
       }
     }
     return Response.json({ ok: true, outcome: result.outcome });

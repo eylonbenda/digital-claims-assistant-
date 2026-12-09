@@ -198,7 +198,7 @@ describe("POST /api/claims/[id]/emails/send", () => {
 
     const sent = sendEmail.mock.calls[0][1];
     expect(sent.to).toBe("hesder@fnx.co.il");
-    expect(sent.subject).toBe("RE: רכב 12345678");
+    expect(sent.subject).toBe("RE: רכב 12345678 — c1");
     expect(sent.headers["In-Reply-To"]).toBe("<abc@fnx.co.il>");
     expect(sent.headers["References"]).toBe("<root@fnx.co.il> <abc@fnx.co.il>");
     expect(sent.headers["Message-ID"]).toMatch(/^<[0-9a-f-]{36}@in\.example\.com>$/);
@@ -210,7 +210,7 @@ describe("POST /api/claims/[id]/emails/send", () => {
       agent_id: "a1", claim_id: "c1", direction: "outbound", kind: "business", provider_id: "prov-9",
       message_id: sent.headers["Message-ID"], in_reply_to: "<abc@fnx.co.il>",
       from_addr: "cohen@in.example.com", to_addrs: ["hesder@fnx.co.il"], cc_addrs: ["claims@garage.co.il"],
-      subject: "RE: רכב 12345678", text_body: "שלום, מצורף.",
+      subject: "RE: רכב 12345678 — c1", text_body: "שלום, מצורף.",
     });
     expect(of("claim_email_attachments", "insert")[0].payload).toEqual([
       { email_id: "out1", filename: "דוח שמאי.pdf", mime: "application/pdf", size_bytes: 500, storage_path: "docs/c1/a.PDF" },

@@ -85,6 +85,10 @@ create table claims (
   -- Money (migration 012): what was demanded from the insurer / what was paid. ILS, optional.
   demand_amount numeric(12, 2) check (demand_amount is null or demand_amount >= 0),
   paid_amount numeric(12, 2) check (paid_amount is null or paid_amount >= 0),
+  -- The insurer's own numbers (migration 022), as the clerk typed them. Inbound mail
+  -- whose subject carries one is filed on the claim (matchClaim, 'insurer_number').
+  insurer_claim_number text,
+  insurer_policy_number text,
   created_at timestamptz not null default now(),
   submitted_at timestamptz,
   closed_at timestamptz
@@ -215,7 +219,7 @@ create table claim_emails (
   cc_addrs text[] not null default '{}',
   subject text not null default '',
   text_body text,
-  match_method text check (match_method in ('subject_id', 'thread', 'auto_ack', 'manual')),
+  match_method text check (match_method in ('subject_id', 'thread', 'auto_ack', 'insurer_number', 'manual')),
   attachments_dropped boolean not null default false,
   delivery_failed boolean not null default false,
   received_at timestamptz not null default now(),
