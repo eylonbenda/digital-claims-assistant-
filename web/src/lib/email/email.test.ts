@@ -4,7 +4,7 @@ import { INBOUND_MAX_BYTES, OUTBOUND_MAX_BYTES, overBudget, storageName } from "
 import { FORWARD_HEADER, addressOf, classifyKind, isAutoReply, isOwnMail, parseAlias, singleReplyTo } from "./classify";
 import { emailConfig, inboundAddress } from "./config";
 import { FORWARD_SUBJECT_PREFIX, alreadyHasIt, planForward } from "./forward";
-import { extractShortIds, matchAck, matchClaim, type RecentEmail } from "./match";
+import { extractShortIds, matchAck, matchClaim, quotedSubjectTokens, type RecentEmail } from "./match";
 import { EMAIL_COPY } from "./copy";
 import { MAX_BODY_CHARS, SEND_ERROR, planSend } from "./send";
 
@@ -116,6 +116,37 @@ describe("matchClaim", () => {
     expect(matchClaim({ subject: "שלום", ...none }, { claimIds: [A], claimByMessageId: noThread })).toBeNull();
   });
 
+  // Shlomo's CRM, 2026-12-03: subject replaced by its claim number, no thread headers.
+  const crmText = [
+    "מספרכם  261200030296",
+    "",
+    "------------------- Original Message -------------------",
+    "מ: מוסך שגיא (OpenTik) ( garage@in.example.com )",
+    "נושא: [זהירות מייל חיצוני] : בקשת הסדר — מבוטחכם 7520409 — 6e7e3dc4",
+  ].join("\r\n");
+
+  it("falls back to the subject of the message quoted in the body", () => {
+    expect(
+      matchClaim({ subject: "261200030296 CRM:0494000011926", ...none, text: crmText }, { claimIds: [A, B], claimByMessageId: noThread }),
+    ).toEqual({ claimId: A, method: "subject_id" });
+    expect(quotedSubjectTokens("> Subject: RE: הודעה — 0295502A")).toEqual(["0295502a"]);
+  });
+
+  it("the thread still wins over the quoted subject", () => {
+    expect(
+      matchClaim(
+        { subject: "x", inReplyTo: "<m1>", references: [], text: crmText },
+        { claimIds: [A, B], claimByMessageId: new Map([["<m1>", B]]) },
+      ),
+    ).toEqual({ claimId: B, method: "thread" });
+  });
+
+  it("ignores ids in the free text, and quoted subjects naming two claims", () => {
+    const ids = { claimIds: [A, B], claimByMessageId: noThread };
+    expect(matchClaim({ subject: "x", ...none, text: "ראו תיק 6e7e3dc4" }, ids)).toBeNull();
+    expect(matchClaim({ subject: "x", ...none, text: "Subject: 6e7e3dc4\nנושא: 0295502a" }, ids)).toBeNull();
+  });
+
   describe("by the insurer's own number (migration 022)", () => {
     const refs = [
       { claimId: A, claimNumber: "0261200030296", policyNumber: null, closed: false },
@@ -139,6 +170,12 @@ describe("matchClaim", () => {
 
     it("is skipped when no numbers are stored (before the migration)", () => {
       expect(matchClaim({ subject: "261200030296", ...none }, { claimIds: [A, B], claimByMessageId: noThread })).toBeNull();
+    });
+
+    it("the quoted short id wins over a stored insurer number", () => {
+      expect(
+        matchClaim({ subject: "261200030296 CRM:0494000011926", ...none, text: crmText }, { claimIds: [A, B], claimByMessageId: noThread, insurerRefs: [{ claimId: B, claimNumber: "261200030296", policyNumber: null, closed: false }] }),
+      ).toEqual({ claimId: A, method: "subject_id" });
     });
   });
 });
