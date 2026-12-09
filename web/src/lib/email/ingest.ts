@@ -1,6 +1,7 @@
 import { INBOUND_MAX_BYTES, overBudget, storageName } from "./budget";
 import { addressOf, classifyKind, isAutoReply, isOwnMail, parseAlias, singleReplyTo } from "./classify";
 import { ACK_WINDOW_MS, matchAck, matchClaim, type RecentEmail } from "./match";
+import type { InsurerRef } from "./insurer-ref";
 import { HANDLED_AUTO } from "./pending";
 import type { EmailKind, InboundEmail, MatchMethod } from "./types";
 
@@ -42,6 +43,9 @@ export type EmailStore = {
   hasProviderId(providerId: string): Promise<boolean>;
   agentByAlias(alias: string): Promise<{ id: string; claims_mailbox: string | null } | null>;
   claimIds(agentId: string): Promise<string[]>;
+  // Insurer claim/policy numbers stored on the business's claims (migration 022);
+  // empty, not an error, before the migration is applied.
+  insurerRefs(agentId: string): Promise<InsurerRef[]>;
   // Message-ID of each stored message already on a claim → that claim.
   threadIndex(agentId: string): Promise<Map<string, string>>;
   // The business's stored messages, sent and received, since the given ISO time.
@@ -82,12 +86,13 @@ export async function ingestInbound(
   const agent = alias ? await store.agentByAlias(alias) : null;
   if (!agent) return { outcome: "unknown_alias" };
 
-  const [claimIds, claimByMessageId] = await Promise.all([
+  const [claimIds, claimByMessageId, insurerRefs] = await Promise.all([
     store.claimIds(agent.id),
     store.threadIndex(agent.id),
+    store.insurerRefs(agent.id),
   ]);
   const sender = addressOf(email.from);
-  let match: { claimId: string; method: MatchMethod } | null = matchClaim(email, { claimIds, claimByMessageId });
+  let match: { claimId: string; method: MatchMethod } | null = matchClaim(email, { claimIds, claimByMessageId, insurerRefs });
   if (!match && sender) {
     const since = new Date((opts.now?.() ?? new Date()).getTime() - ACK_WINDOW_MS).toISOString();
     const claimId = matchAck(sender, await store.recentEmails(agent.id, since));

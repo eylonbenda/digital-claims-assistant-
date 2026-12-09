@@ -4,7 +4,8 @@
 // (sender domain in the directory), or anyone else.
 export type EmailKind = "business" | "insurer" | "other";
 // How a message got onto its claim. "auto_ack" is the one guess among them: see matchAck().
-export type MatchMethod = "subject_id" | "thread" | "auto_ack" | "manual";
+// "insurer_number": the subject carries an insurer claim/policy number stored on one claim (migration 022).
+export type MatchMethod = "subject_id" | "thread" | "auto_ack" | "insurer_number" | "manual";
 
 export type InboundAttachment = {
   filename: string;
