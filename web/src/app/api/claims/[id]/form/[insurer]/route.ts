@@ -4,48 +4,22 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { templates, fillForm } from "@/lib/formfill";
 import type { Template } from "@/lib/formfill/engine";
 import { effectiveClaimData, garageNameDefault, type ClaimSummaryJson } from "@/lib/formfill/effective";
+import { storeAccidentNotice } from "@/lib/formfill/store";
+import { reportError } from "@/lib/observability/report";
 
 export const runtime = "nodejs"; // needs fs to read the template PDF + font
-
-const BUCKET = "claim-docs";
 
 function resolve(insurer: string): Template | undefined {
   return templates[insurer as keyof typeof templates];
 }
 
-// Persist the filled PDF into the case file, replacing any prior copy for the same
-// insurer so manual regeneration after a data edit doesn't pile up duplicates.
-// Best-effort: a storage hiccup must not fail the agent's download.
+// Archive into the case file (latest per insurer). Best-effort: a storage hiccup must not
+// fail the agent's download.
 async function persistForm(claimId: string, insurer: string, pdf: Uint8Array) {
   try {
-    const svc = createServiceClient();
-    const { data: prior } = await svc
-      .from("generated_forms")
-      .select("id, storage_path")
-      .eq("claim_id", claimId)
-      .eq("insurer", insurer)
-      .eq("kind", "accident_notice");
-    if (prior?.length) {
-      await svc.storage.from(BUCKET).remove(prior.map((p) => p.storage_path));
-      await svc
-        .from("generated_forms")
-        .delete()
-        .in("id", prior.map((p) => p.id));
-    }
-    const path = `${claimId}/forms/${insurer}-${Date.now()}.pdf`;
-    const { error } = await svc.storage
-      .from(BUCKET)
-      .upload(path, pdf, { contentType: "application/pdf", upsert: false });
-    if (!error) {
-      await svc.from("generated_forms").insert({
-        claim_id: claimId,
-        kind: "accident_notice",
-        insurer,
-        storage_path: path,
-      });
-    }
-  } catch {
-    // ignore — the agent still gets the PDF in the response below
+    await storeAccidentNotice(createServiceClient(), claimId, insurer, pdf);
+  } catch (e) {
+    await reportError("/api/claims/[id]/form/[insurer]", e, { claimId, insurer, step: "persist" });
   }
 }
 

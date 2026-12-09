@@ -5,16 +5,18 @@ import { reportError, serverError } from "@/lib/observability/report";
 import { generateDemandForm } from "@/lib/demand/generate";
 import { DEMAND_TRACK } from "@/lib/demand/inputs";
 import { validateDamages } from "@/lib/demand/damages";
+import { refreshStoredAccidentNotices } from "@/lib/formfill/store";
 
 export const runtime = "nodejs"; // the demand-form render reads the Hebrew font from disk
-// Bounds the inline demand-form regeneration.
+// Bounds the inline demand-form and accident-notice regeneration.
 export const maxDuration = 60;
 
 // PATCH /api/claims/[id]/form-data
 // Body: { form_data: ClaimData }
 // The agent's corrected/completed canonical claim data used to fill the accident-notice
 // form. Stored in summary_json.form_data; the original summary_json.collected (the client's
-// submission) is left untouched for audit. The form routes fill from form_data when present.
+// submission) is left untouched for audit. The form routes fill from form_data when present,
+// and the accident notices already stored on the claim are refilled from it here.
 export async function PATCH(
   request: Request,
   { params }: { params: Promise<{ id: string }> },
@@ -70,5 +72,10 @@ export async function PATCH(
     }
   }
 
-  return Response.json({ ok: true });
+  // Refill the accident notice(s) already in the case file from the saved fields, inline for
+  // the same reason. Without this the stored PDF stays the one filled at submit, and an
+  // agent who opens it after saving sees none of the edits.
+  const refreshedForms = await refreshStoredAccidentNotices(id, formData);
+
+  return Response.json({ ok: true, refreshed_forms: refreshedForms });
 }
