@@ -1,6 +1,6 @@
 # Status & Next Steps
 
-> **Session breadcrumb** — read this first when resuming. Last updated **2026-12-06**.
+> **Session breadcrumb** — read this first when resuming. Last updated **2026-12-09**.
 > Source of truth is still the individual docs; this is just "where we are + what's next" so a fresh session can pick up without a recap.
 
 ## How to resume
@@ -774,3 +774,8 @@ cd web ; npm run dev
 - Exposure is an allow-list (`SHARED_DOC_TYPES` = `car_photo`) in `lib/shares/share.ts`. Uploads are capped at 10 per link; there is no rate limiting.
 - Unit-tested (share rules + the report route). The appraiser page and the dashboard card were rendered in a browser against a **stubbed** Supabase — **not** verified against a real database, and the dashboard create/revoke round-trip was not exercised (020 wasn't applied in dev at build time).
 - Origin + Part B (garage capture link, not built): [garage-photo-intake.md](garage-photo-intake.md).
+
+### Done since last sync (2026-12-09 — מגדל prints the assessor)
+- Follow-up to the pilot report on unsaved שמאי / licence fields: every template lacking `assessor_name`, `driver.license_number` or `driver.license_date` was checked against its source PDF. The only real mapping gap was **מגדל's "אני ממנה את השמאי ____ אשר יבצע את אומדן הנזק"** (page 3, section ט) — now mapped in `web/src/lib/formfill/templates/migdal.ts` and render-checked. The checkbox in front of that line is left for the clerk.
+- The rest have no box on the form (list in [form-field-map.md](form-field-map.md), "שדות שאין להם תיבה"). הפניקס's "תוקף רשיון מ:" is validity, not issue date, and stays unmapped.
+- **No migration.** Template coordinates only.
