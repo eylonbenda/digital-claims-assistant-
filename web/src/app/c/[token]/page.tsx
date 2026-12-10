@@ -6,6 +6,7 @@ import { consentFormReady } from "@/lib/formfill/consent";
 import type { ClaimSummaryJson } from "@/lib/formfill/effective";
 import { followupFields } from "@/lib/collection/followup-fields";
 import { activeDocuments } from "@/lib/claims/active-documents";
+import { formatPlate } from "@/lib/intake/intake";
 
 // The claim was submitted, but the client can still add documents until it's closed.
 const SUBMITTED_STATUSES = new Set([
@@ -117,7 +118,17 @@ export default async function CollectPage({
     ...(restName.length ? { last_name: restName.join(" ") } : {}),
     ...(claim.client_phone ? { mobile: claim.client_phone } : {}),
   };
-  const prefill = Object.keys(insuredPrefill).length ? { insured: insuredPrefill } : undefined;
+  // A car the workshop photographed carries the plate it typed (migration 023) —
+  // read on its own and best-effort, so a database without 023 just skips it.
+  const { data: plateRow } = await svc.from("claims").select("plate").eq("id", claim.id).maybeSingle();
+  const workshopPlate = typeof plateRow?.plate === "string" && plateRow.plate ? formatPlate(plateRow.plate) : null;
+  const prefill =
+    Object.keys(insuredPrefill).length || workshopPlate
+      ? {
+          ...(Object.keys(insuredPrefill).length ? { insured: insuredPrefill } : {}),
+          ...(workshopPlate ? { vehicle: { plate: workshopPlate } } : {}),
+        }
+      : undefined;
 
   // Server-synced wizard draft (summary_json.draft) — cross-device resume. The
   // wizard prefers its own localStorage save and falls back to this.

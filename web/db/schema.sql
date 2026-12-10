@@ -50,6 +50,8 @@ create table agents (
   -- migration 014: garage | agent; null = unknown. A garage's name pre-fills the
   -- accident notice's garage.name.
   kind text check (kind in ('garage', 'agent')),
+  -- migration 023: the per-business capture link (/i/<token>); null = none.
+  intake_token text unique,
   created_at timestamptz not null default now()
 );
 
@@ -84,6 +86,10 @@ create table claims (
   -- Money (migration 012): what was demanded from the insurer / what was paid. ILS, optional.
   demand_amount numeric(12, 2) check (demand_amount is null or demand_amount >= 0),
   paid_amount numeric(12, 2) check (paid_amount is null or paid_amount >= 0),
+  -- Garage photo intake (migration 023): the plate the workshop typed (digits only),
+  -- and a car photographed in the yard the clerk hasn't turned into a claim yet.
+  plate text,
+  intake_pending boolean not null default false,
   -- The insurer's own numbers (migration 022), as the clerk typed them. Inbound mail
   -- whose subject carries one is filed on the claim (matchClaim, 'insurer_number').
   insurer_claim_number text,
@@ -94,6 +100,8 @@ create table claims (
 );
 create index claims_agent_id_idx on claims (agent_id);
 create index claims_status_idx on claims (status);
+create index claims_agent_plate_idx on claims (agent_id, plate) where plate is not null;
+create index claims_intake_pending_idx on claims (agent_id) where intake_pending;
 
 create table third_parties (
   id uuid primary key default gen_random_uuid(),
