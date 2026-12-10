@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { FailureStore } from "./failure";
 import type { ForwardStatus } from "./forward";
 import type { EmailStore } from "./ingest";
+import { insurerDomainsOf, sentDomains } from "./plate-match";
 import type { MatchMethod } from "./types";
 
 const BUCKET = "claim-docs";
@@ -72,6 +73,58 @@ export function supabaseEmailStore(svc: SupabaseClient): EmailStore {
         .eq("agent_id", agentId).not("claim_id", "is", null).not("message_id", "is", null);
       if (error) throw error;
       return new Map((data ?? []).map((r) => [r.message_id as string, r.claim_id as string]));
+    },
+    async plateClaims(agentId, ownDomains) {
+      // Open claims only: a closed claim's car comes back in the next accident.
+      // One query: third parties and the claim's sent mail embedded (FKs on claim_id).
+      const { data, error } = await svc
+        .from("claims")
+        .select(
+          "id, plate, policy_insurer, at_fault_insurer, client_plate:summary_json->collected->vehicle->>plate, third_parties(plate, insurer), claim_emails(direction, to_addrs)",
+        )
+        .eq("agent_id", agentId)
+        .not("status", "in", "(closed,abandoned)")
+        .eq("claim_emails.direction", "outbound");
+      if (error) {
+        // claims.plate is migration 023. Without it, match as before rather than fail
+        // every unmatched inbound message.
+        if (isMissingColumn(error)) {
+          console.error(`plate match read failed (${error.message}) — check that migration 023_garage_intake.sql has been applied.`);
+          return [];
+        }
+        throw error;
+      }
+      return (data ?? []).map((c) => {
+        const tps = (c.third_parties ?? []) as { plate: string | null; insurer: string | null }[];
+        const sent = ((c.claim_emails ?? []) as { to_addrs: string[] | null }[]).flatMap((m) => m.to_addrs ?? []);
+        return {
+          claimId: c.id as string,
+          plates: [c.client_plate as string | null, c.plate as string | null, ...tps.map((t) => t.plate)],
+          domains: [
+            ...new Set([
+              ...insurerDomainsOf([c.policy_insurer as string | null, c.at_fault_insurer as string | null, ...tps.map((t) => t.insurer)]),
+              ...sentDomains(sent, ownDomains),
+            ]),
+          ],
+        };
+      });
+    },
+    async saveStatedClaimNumber(claimId, value, emailId) {
+      // Only into an empty field: never overwrite what the clerk typed.
+      const { data, error } = await svc
+        .from("claims").update({ insurer_claim_number: value })
+        .eq("id", claimId).is("insurer_claim_number", null).select("id");
+      if (error) {
+        if (isMissingColumn(error)) return false; // before migration 022
+        throw error;
+      }
+      if (!data?.length) return false;
+      await svc.from("claim_events").insert({
+        claim_id: claimId,
+        type: "insurer_numbers_updated",
+        payload_json: { insurer_claim_number: value, source: "email", email_id: emailId },
+      });
+      return true;
     },
     async recentEmails(agentId, since) {
       const { data, error } = await svc

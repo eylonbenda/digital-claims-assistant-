@@ -291,6 +291,8 @@ export default function ClaimTimeline(p: Props) {
         <EmailAttachments attachments={e.attachments} body={e.text_body} />
         {(item.pending || handledNote || unassign || p.handlingEffective) && (
           <div className="mt-3 space-y-2 border-t border-line pt-3">
+            {/* The one automatic match made on a plate: say so, so a wrong one is noticed and undone. */}
+            {e.match_method === "plate_insurer" && <p className="text-xs text-muted">{C.matchedByPlate}</p>}
             {item.pending && actions(e)}
             {handledNote && <p className="text-xs text-muted">{handledNote}</p>}
             {replyButton(e)}
