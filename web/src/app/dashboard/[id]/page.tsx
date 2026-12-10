@@ -17,6 +17,8 @@ import { effectiveClaimData, garageNameDefault, type ClaimSummaryJson } from "@/
 import { templates } from "@/lib/formfill";
 import ClaimDocuments, { type DocView } from "./ClaimDocuments";
 import ShareWithAppraiser from "./ShareWithAppraiser";
+import IntakeConfirm, { type MergeTarget } from "./IntakeConfirm";
+import { formatPlate, normalizePlate } from "@/lib/intake/intake";
 import { shareUrl } from "@/lib/shares/share";
 import FormGenerator, { type InsurerOption } from "./FormGenerator";
 import FormFieldEditor from "./FormFieldEditor";
@@ -198,17 +200,45 @@ export default async function ClaimDetailPage({
     );
   }
 
+  // Garage photo intake (migration 023), read on its own and best-effort: before
+  // 023 the columns are missing, and the claim simply shows as it always did.
+  const { data: intakeRow } = await supabase
+    .from("claims")
+    .select("plate, intake_pending")
+    .eq("id", id)
+    .maybeSingle();
+  const intakePending = !!intakeRow?.intake_pending;
+  let mergeTargets: MergeTarget[] = [];
+  if (intakePending) {
+    const { data: openRows } = await supabase
+      .from("claims")
+      .select("id, client_name, created_at, plate, intake_pending, collected_plate:summary_json->collected->vehicle->>plate")
+      .neq("id", id)
+      .not("status", "in", "(closed,abandoned)")
+      .order("created_at", { ascending: false });
+    mergeTargets = (openRows ?? [])
+      .filter((r) => !r.intake_pending)
+      .map((r) => {
+        const p = (r.plate as string | null) ?? (r.collected_plate as string | null);
+        return {
+          id: r.id as string,
+          label: [r.client_name?.trim() || "ללא שם", p ? formatPlate(normalizePlate(p)) : null].filter(Boolean).join(" · "),
+        };
+      });
+  }
+
   // The appraiser link, read on its own and best-effort: until migration 020 is
   // applied the table does not exist, and that must hide the card, not break the page.
-  const { data: shareRow, error: shareErr } = await supabase
+  // Only the clerk's link (doc_ids null): one made on the capture screen shows a
+  // few photos and is not hers to copy. "*" so this works before migration 023.
+  const { data: shareRows, error: shareErr } = await supabase
     .from("claim_shares")
-    .select("token, expires_at")
+    .select("*")
     .eq("claim_id", id)
     .is("revoked_at", null)
     .gt("expires_at", new Date().toISOString())
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .order("created_at", { ascending: false });
+  const shareRow = (shareRows ?? []).find((r) => !Array.isArray(r.doc_ids)) as { token: string; expires_at: string } | undefined;
   if (shareErr) {
     console.error(
       `claim share read failed (${shareErr.message}) — card hidden. Check that migration 020_claim_shares.sql has been applied to this database.`,
@@ -644,6 +674,15 @@ export default async function ClaimDetailPage({
         >
           → חזרה לתיקים
         </Link>
+        {intakePending && (
+          <IntakeConfirm
+            claimId={claim.id}
+            plate={(intakeRow?.plate as string | null) ?? null}
+            photoCount={(rows ?? []).filter((r) => r.type === "car_photo").length}
+            receivedAt={claim.created_at}
+            targets={mergeTargets}
+          />
+        )}
         <CockpitTabs
           header={{
             claimId: claim.id,

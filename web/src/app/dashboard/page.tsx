@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import NewClaimForm from "./NewClaimForm";
 import Link from "next/link";
 import ClaimsList from "./ClaimsList";
+import IntakeInbox, { type PendingIntake } from "./IntakeInbox";
 import BriefAutoRefresh from "./BriefAutoRefresh";
 import { composeDashboard } from "@/lib/dashboard/compose";
 import RefreshOnFocus from "./RefreshOnFocus";
@@ -121,7 +122,29 @@ export default async function DashboardPage() {
     .select("claim_id, uploaded_at"))
     .order("uploaded_at", { ascending: false });
   const lastUploadBy = new Map<string, string>();
-  for (const d of docRows ?? []) if (!lastUploadBy.has(d.claim_id)) lastUploadBy.set(d.claim_id, d.uploaded_at);
+  const docCountBy = new Map<string, number>();
+  for (const d of docRows ?? []) {
+    if (!lastUploadBy.has(d.claim_id)) lastUploadBy.set(d.claim_id, d.uploaded_at);
+    docCountBy.set(d.claim_id, (docCountBy.get(d.claim_id) ?? 0) + 1);
+  }
+
+  // Garage photo intake (migration 023): the plate the workshop typed, and cars not
+  // yet turned into claims — those leave the list for their own block. Best-effort:
+  // before 023 the columns are missing, and the list is simply as it was.
+  const { data: intakeRows } = await supabase
+    .from("claims")
+    .select("id, plate, intake_pending, created_at")
+    .or("plate.not.is.null,intake_pending.eq.true");
+  const workshopPlateBy = new Map<string, string>();
+  const pendingIntakes: PendingIntake[] = [];
+  for (const r of intakeRows ?? []) {
+    if (r.plate) workshopPlateBy.set(r.id, r.plate as string);
+    if (r.intake_pending) {
+      pendingIntakes.push({ id: r.id, plate: r.plate as string | null, photos: docCountBy.get(r.id) ?? 0, created_at: r.created_at as string });
+    }
+  }
+  pendingIntakes.sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+  const pendingIds = new Set(pendingIntakes.map((i) => i.id));
 
   // Newest inbound email filed on each claim, from anyone but the business itself
   // (RLS-scoped). Not narrowed to kind "insurer": that label depends on a domain list
@@ -165,7 +188,7 @@ export default async function DashboardPage() {
   const now = new Date();
   const userName = user.email?.split("@")[0] ?? null;
   const rows = composeDashboard({
-    claims: (claims ?? []).map((c) => ({
+    claims: (claims ?? []).filter((c) => !pendingIds.has(c.id)).map((c) => ({
       id: c.id, client_name: c.client_name, claim_type: c.claim_type,
       status: c.status, submitted_at: c.submitted_at, created_at: c.created_at,
       // Only the draft is pulled (JSON path select), not the whole summary_json.
@@ -174,7 +197,7 @@ export default async function DashboardPage() {
       last_email_at: lastEmailBy.get(c.id) ?? null,
       pending_email: pendingEmailBy.has(c.id),
       phone: c.client_phone, urgent: c.urgent, access_token: c.access_token,
-      client_plate: (c.client_plate as string | null) ?? null,
+      client_plate: (c.client_plate as string | null) ?? workshopPlateBy.get(c.id) ?? null,
       tp_plates: tpPlatesBy.get(c.id) ?? [],
       handling_changed_at: c.handling_status_changed_at,
       ...(() => {
@@ -233,6 +256,8 @@ export default async function DashboardPage() {
             </Link>
           </p>
         )}
+
+        <IntakeInbox items={pendingIntakes} now={now} />
 
         <ClaimsList rows={rows} nowIso={now.toISOString()} />
       </main>
