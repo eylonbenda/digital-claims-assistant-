@@ -214,6 +214,8 @@ export default function FormFieldEditor({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  // Insurers whose stored accident notice the save refilled (empty: none was in the case file).
+  const [refreshed, setRefreshed] = useState<string[]>([]);
   const [damagesErrors, setDamagesErrors] = useState<string[]>([]);
   // Bumped on reset so DamagesFields re-seeds its raw input text.
   const [resetKey, setResetKey] = useState(0);
@@ -279,7 +281,8 @@ export default function FormFieldEditor({
       return;
     }
     setSaved(true);
-    router.refresh(); // so the form regenerates from the edited data
+    setRefreshed(Array.isArray(json.refreshed_forms) ? json.refreshed_forms : []);
+    router.refresh(); // picks up the refilled form(s) in the case file
   }
 
   if (!open) {
@@ -437,7 +440,9 @@ export default function FormFieldEditor({
       {error && <p className="text-xs text-red-600">{error}</p>}
       {saved && (
         <div className="flex flex-wrap items-center gap-3 rounded-lg bg-green-50 px-3 py-2 text-xs text-green-700">
-          <span>נשמר ✓</span>
+          <span>
+            נשמר ✓{refreshed.length > 0 && " · הטופס בתיק עודכן"}
+          </span>
           {insurer && (
             <a
               href={`/api/claims/${claimId}/form/${insurer}`}
