@@ -10,7 +10,8 @@
 >
 > Part B as built differs from the text below: no `claim_documents.source` column (a pending
 > intake is marked by `claims.intake_pending` + an `intake_received` event); no "אחרי תאונה?"
-> question and no "שלח גם לשמאי" button on the capture screen; one link per business (no
+> question on the capture screen; "שליחה לשמאי" makes a link to **only the photos shot in that
+> session** (`claim_shares.doc_ids`), not to the claim, so the anonymous link can't read a claim by plate; one link per business (no
 > per-employee links); caps are 40 new claims per 24h and 60 photos per claim. The client wizard
 > gets the plate pre-filled but still asks for car photos.
 >

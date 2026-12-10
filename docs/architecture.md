@@ -83,7 +83,9 @@ claims          (id, agent_id → agents, client_name, client_phone,
                  --   (web/src/lib/email/insurer-ref.ts). A policy number counts only on
                  --   open claims: the client's next accident is on the same policy.
 claim_shares (id, claim_id → claims, token (unique), created_at,
-              expires_at, revoked_at)
+              expires_at, revoked_at, doc_ids)
+                 -- doc_ids (migration 023): a link made on the capture screen shows
+                 --   only these photos; null = every car photo (the clerk's link).
                  -- migration 020: the appraiser's read-only link (/s/<token>).
                  --   Own table, not a claims column: revocable + re-issuable without
                  --   touching access_token. One active row per claim.
@@ -254,7 +256,7 @@ We collect sensitive PII (ID, license, third-party details) under Israel's Priva
 
 - **Client access** via a signed token with expiry — not a guessable `claim.id`.
 - **Private Storage buckets** + **signed URLs** with short expiry for viewing.
-- **Garage capture link** (`/i/[token]`, `agents.intake_token`): one per business, no login. It can only find-or-open a claim by plate and add `car_photo` images to it; every answer is the same whether a claim existed, so the link never reveals one. A new claim it opens is `intake_pending` (no client, no tasks, no client link sent) until the clerk confirms, merges or deletes it. Bounded by 40 new claims per 24h per business and 60 photos per claim; rotate or turn off in settings.
+- **Garage capture link** (`/i/[token]`, `agents.intake_token`): one per business, no login. It can only find-or-open a claim by plate and add `car_photo` images to it; every answer is the same whether a claim existed, so the link never reveals one. Its "שליחה לשמאי" makes a share scoped to the ids of the photos that session uploaded (verified server-side) and shows only the typed plate — so holding the capture link never lets anyone read a claim by plate. A new claim it opens is `intake_pending` (no client, no tasks, no client link sent) until the clerk confirms, merges or deletes it. Bounded by 40 new claims per 24h per business and 60 photos per claim; rotate or turn off in settings.
 - **Appraiser share link** (`/s/[token]`, `claim_shares`): an outside party sees `car_photo` documents and the vehicle's plate/make/model/year only — the allow-list is `SHARED_DOC_TYPES` in `web/src/lib/shares/share.ts`, enforced server-side. No ID, licence, client or policy data. 30-day expiry, revocable from the claim; the page is `noindex` + `no-referrer`. Uploads through it are capped per link and always typed `appraiser_report`. No rate limiting beyond that cap.
 - **Postgres RLS** — an agent sees only their agency's / their own claims. **Every** `public` table enables RLS (`agencies` too, deny-all — service role only); `web/scripts/check-rls.mjs` fails CI on any `create table` without a matching `enable row level security`.
 - **`anon` has no table access** (migration `009`): nothing queries tables without a session — agent pages/routes use the `authenticated` user-session client behind `auth.getUser()`, claimant routes (`/c/[token]`, `/api/claims/{draft,documents,submit}`) use the service role. The anon key is only used for GoTrue sign-in/out.
