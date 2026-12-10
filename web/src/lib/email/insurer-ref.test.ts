@@ -113,3 +113,23 @@ describe("planRefsUpdate", () => {
     expect(planRefsUpdate(null)).toHaveProperty("error");
   });
 });
+
+describe("statedRef — insurers' own wordings", () => {
+  it("reads Hachshara's bare 'נפתחה תביעה <number>'", () => {
+    expect(statedRef(["נפתחה תביעה 7426000030052"], "claim")).toBe("7426000030052");
+  });
+
+  it("keeps a letter prefix as written (weSure)", () => {
+    expect(statedRef(["שלום רב, מס' תביעה -AI00125398000100 נפתח תיק לשמאי"], "claim")).toBe("AI00125398000100");
+  });
+
+  it("does not take a plate or a year after a bare 'תביעה'", () => {
+    expect(statedRef(["תביעה 29424804"], "claim")).toBeNull();
+    expect(statedRef(["תביעה 2026"], "claim")).toBeNull();
+    expect(statedRef(["תביעה 294-24-804"], "claim")).toBeNull();
+  });
+
+  it("the labelled and bare forms of the same number agree", () => {
+    expect(statedRef(["נפתחה תביעה 7426000030052", "מס' תביעה: 7426000030052"], "claim")).toBe("7426000030052");
+  });
+});
