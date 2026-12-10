@@ -62,7 +62,7 @@
 ### טופס "הודעה על תאונה"
 המערכת ממלאת את הטופס אוטומטית מהנתונים → PDF מוכן. נבדק: per-insurer, ~80% משותף, PDF שטוח → overlay. גישה: סכמה קנונית + תבנית למבטח. מיפוי מלא: [form-field-map.md](form-field-map.md).
 ‏הלקוח בוחר את **חברת הביטוח שלו** בטופס האיסוף — זה קובע איזו תבנית מתמלאת. הטופס נוצר **אוטומטית בעת השליחה** ונשמר בתיק (`generated_forms`), והסוכן צופה/מוריד אותו מה-Dashboard. מבטחים עם תבנית כיום: **כל 11** — מגדל, מנורה, הכשרה, הראל, כלל, הפניקס, איילון, שלמה, ליברה, AIG, שומרה — וכולם ניתנים לבחירה בטופס האיסוף, כך שהמילוי האוטומטי בעת השליחה חל על כל לקוח.
-‏הסוכן יכול **לערוך/להשלים את שדות הטופס הקנוניים** מה-Dashboard (`FormFieldEditor` → `PATCH /api/claims/[id]/form-data`) לפני יצירה מחדש; העריכות נשמרות ב-`summary_json.form_data`, הגשת הלקוח המקורית (`collected`) לא משתנה (audit), והמילוי מעדיף את `form_data` כשקיים.
+‏הסוכן יכול **לערוך/להשלים את שדות הטופס הקנוניים** מה-Dashboard (`FormFieldEditor` → `PATCH /api/claims/[id]/form-data`) לפני יצירה מחדש; העריכות נשמרות ב-`summary_json.form_data`, הגשת הלקוח המקורית (`collected`) לא משתנה (audit), והמילוי מעדיף את `form_data` כשקיים. בשמירה, כל טופס הודעה על תאונה שכבר שמור בתיק מתמלא מחדש מהנתונים השמורים (`web/src/lib/formfill/store.ts`) — כך שה-PDF בתיק לא נשאר בגרסה שמולאה בהגשה.
 
 ### טופס דרישה (`demand_form`)
 נבנה כ-`generated_forms.kind = 'demand_form'` (ללא מיגרציה); כל הקוראים מבחינים בינו לבין `accident_notice` דרך `web/src/lib/forms/kinds.ts`. נוצר **אוטומטית** כשהסוכן מאשר את המסלול `third_party_report` (ב-`after()`), ו**לפי דרישה** ב-`POST /api/claims/[id]/demand-form` (אופציונלי `{ at_fault_insurer }`). הנמען = מבטח הצד האשם (`resolveAddressee`); **השולח = פרטי העסק המטפל** (`agents.name/phone/email`, נערכים ב-`/dashboard/settings`).

@@ -1019,8 +1019,8 @@ export default async function ClaimDetailPage({
                     )}
                   </h2>
                   <p className="mb-4 text-sm text-zinc-500">
-                    השלמת שדות חסרים או תיקון שדות לפני מילוי הטופס. לאחר שמירה, יש
-                    למלא מחדש את הטופס למעלה כדי להחיל את השינויים.
+                    השלמת שדות חסרים או תיקון שדות לפני מילוי הטופס. בשמירה, הטופס
+                    שכבר נמצא בתיק מתמלא מחדש מהשדות השמורים.
                   </p>
                   <FormFieldEditor
                     key={amountsAppliedCount}
