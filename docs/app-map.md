@@ -82,6 +82,7 @@ Behaviour of the classifier, checklist, task engine and brief is specified in [a
 | `/api/shares/[token]/report` | POST | **appraiser** upload via a share link (no login): always filed as `appraiser_report`, sniffed, 20MB, max 10 per link (`429`); dead link or closed claim → `404`. Then the same follow-ups as an agent upload (engine, soft replace, amount suggestion on a demand claim) + a `share_report_uploaded` event |
 | `/api/claims/[id]/classify` | PATCH | agent confirms the track |
 | `/api/claims/[id]/checklist` | PATCH | tick a milestone |
+| `/api/claims/[id]/flags` | PATCH | the one app-side writer of a claim circumstance flag — allow-lists exactly `{ no_repair: boolean }` (migration `021`); logs a `flags_changed` claim event when it actually flips, then re-runs the task engine so claim-dependent open task titles stay in sync |
 | `/api/claims/[id]/tasks` · `/tasks/[taskId]` | POST · PATCH | ad-hoc agent tasks (`source='manual'`); PATCH also blocks/unblocks or postpones (`due_at`) an engine (`source='template'`) task — refuses `status:'done'` on one (400) |
 | `/api/claims/[id]/notes` | POST | append to the agent scratchpad |
 | `/api/claims/[id]/form-data` | PATCH | agent edits the canonical form fields; refills the accident notice(s) already stored on the claim (`formfill/store.ts`) |
