@@ -1,11 +1,18 @@
 # Garage photo intake + appraiser share link — spec
 
-> **Status:** **Part A built** (2026-12-05, migration `020`) — see `app-map.md` for the routes. **Part B
-> is spec only**, still gated on validation — see [Validation gate](#validation-gate).
+> **Status:** **Part A built** (2026-12-05, migration `020`). **Part B built** (2026-12-10, migration
+> `023`) — built ahead of the [validation gate](#validation-gate) at the owner's call. Routes in
+> `app-map.md`.
 >
 > Part A as built differs from the text below in two ways: creating a link revokes the claim's
 > previous one (one active link per claim), and uploads are capped at 10 per link instead of
 > rate-limited.
+>
+> Part B as built differs from the text below: no `claim_documents.source` column (a pending
+> intake is marked by `claims.intake_pending` + an `intake_received` event); no "אחרי תאונה?"
+> question and no "שלח גם לשמאי" button on the capture screen; one link per business (no
+> per-employee links); caps are 40 new claims per 24h and 60 photos per claim. The client wizard
+> gets the plate pre-filled but still asks for car photos.
 >
 > **Origin:** a conversation with an appraiser (שמאי) who was shown the product. His claim: the garages
 > he works with photograph every car the moment it arrives and forward the photos to whoever needs

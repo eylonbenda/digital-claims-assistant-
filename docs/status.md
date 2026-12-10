@@ -1,6 +1,6 @@
 # Status & Next Steps
 
-> **Session breadcrumb** — read this first when resuming. Last updated **2026-12-09**.
+> **Session breadcrumb** — read this first when resuming. Last updated **2026-12-10**.
 > Source of truth is still the individual docs; this is just "where we are + what's next" so a fresh session can pick up without a recap.
 
 ## How to resume
@@ -788,3 +788,11 @@ cd web ; npm run dev
 - New `web/src/lib/formfill/store.ts`: `storeAccidentNotice` (upload + insert the new copy first, then drop the prior rows/objects for that insurer, so a failed upload no longer leaves the claim without its form — the old `persistForm` deleted first) and `refreshStoredAccidentNotices` (never throws). `GET /api/claims/[id]/form/[insurer]` uses the same store helper.
 - **No migration.** Unit-tested (`store.test.ts`); a real מנורה fill was checked to print all three fields. Not verified in a browser.
 - Still open: several templates don't map those fields at all (שמאי: AIG, אנקור, כלל, ביטוח ישיר, חקלאי, ליברה, מגדל · מספר רישיון: אנקור, כלל · תאריך הוצאת רישיון: אנקור, איילון, הפניקס, שומרה) — on those insurers the values are saved but never printed.
+
+### Done since last sync (2026-12-10 — garage photo intake, Part B of `garage-photo-intake.md`)
+- ⚠️ **This branch adds `web/db/migrations/023_garage_intake.sql`. Apply it to dev AND prod (`claims-pilot`).** It adds `agents.intake_token`, `claims.plate`, `claims.intake_pending`. Numbered 023 because open PR #160 holds 021. Every new read is best-effort, so code deployed first only hides the new UI — but `/api/health` 503s until it is applied.
+- **`/i/[token]`** — the workshop's capture link, no login, mobile: type a plate, shoot photos, "סיום", "רכב נוסף". Photos join the newest open claim of the business with that plate (`claims.plate` or the plate in `summary_json`), else open an `intake_pending` claim. The link reads nothing back.
+- **Dashboard:** "רכבים שהתקבלו במוסך" block above the list; pending intakes are kept out of the list. **Claim page:** `IntakeConfirm` — open as a claim (name + phone → task engine `claim_created`), merge into an existing claim, or delete. **Settings:** capture link card (create / copy / WhatsApp / replace / off).
+- The client wizard gets the workshop's plate pre-filled.
+- Caps: 40 new claims per 24h per business, 60 photos per claim, images only (8MB).
+- Unit-tested (rules, find-or-create, photo route). The capture flow and the three dashboard pieces were rendered in a browser against a **stubbed** Supabase — **not** against a real database; confirm, merge and delete were not exercised end to end.
