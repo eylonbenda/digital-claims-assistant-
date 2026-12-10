@@ -62,5 +62,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ tok
   // clerk confirms it. A real claim reacts to the new photo as to any upload.
   if (!claim.pending) await runEngine(claim.id, { type: "doc_uploaded", docType: TYPE });
 
-  return Response.json({ ok: true });
+  // The new photo's id — the capture screen lists the ones it shot when it asks
+  // for an appraiser link (/api/intake/[token]/share). It names only this upload.
+  return Response.json({ ok: true, id: doc.id });
 }

@@ -129,7 +129,10 @@ create table claim_shares (
   token text not null unique default encode(gen_random_bytes(24), 'hex'),
   created_at timestamptz not null default now(),
   expires_at timestamptz not null,
-  revoked_at timestamptz
+  revoked_at timestamptz,
+  -- migration 023: a link made on the capture screen shows only these photos;
+  -- null = every car photo on the claim (the clerk's link).
+  doc_ids uuid[]
 );
 create index claim_shares_claim_id_idx on claim_shares (claim_id);
 

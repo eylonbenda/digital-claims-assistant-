@@ -5,7 +5,7 @@ import { compressImage } from "@/lib/images/compress";
 import { runPool } from "@/lib/files/pool";
 import { formatPlate, parseIntakePlate } from "@/lib/intake/intake";
 
-type Shot = { key: string; file: File; preview: string; state: "uploading" | "done" | "failed"; error?: string };
+type Shot = { key: string; file: File; preview: string; state: "uploading" | "done" | "failed"; error?: string; docId?: string };
 
 const PARALLEL = 3;
 const NETWORK = "אין חיבור — נסו שוב";
@@ -23,6 +23,8 @@ export default function IntakeCapture({ token, businessName }: { token: string; 
   const [error, setError] = useState<string | null>(null);
   const [shots, setShots] = useState<Shot[]>([]);
   const [finished, setFinished] = useState(false);
+  // The appraiser link for the photos shot here; null when it couldn't be made.
+  const [shareUrl, setShareUrl] = useState<string | null>(null);
   const picker = useRef<HTMLInputElement>(null);
 
   const patch = (key: string, next: Partial<Shot>) =>
@@ -56,7 +58,10 @@ export default function IntakeCapture({ token, businessName }: { token: string; 
     body.set("plate", plate!);
     body.set("file", await compressImage(shot.file));
     const res = await fetch(`/api/intake/${token}/photo`, { method: "POST", body }).catch(() => null);
-    if (res?.ok) patch(shot.key, { state: "done" });
+    if (res?.ok) {
+      const json = (await res.json().catch(() => ({}))) as { id?: unknown };
+      patch(shot.key, { state: "done", docId: typeof json.id === "string" ? json.id : undefined });
+    }
     else patch(shot.key, { state: "failed", error: await errorOf(res) });
   }
 
@@ -74,12 +79,32 @@ export default function IntakeCapture({ token, businessName }: { token: string; 
     await runPool(fresh, PARALLEL, uploadOne);
   }
 
+  // "סיום": the link is made now, so the done screen can offer it as a plain link —
+  // opening WhatsApp after an await would be eaten by the popup blocker.
+  async function finish() {
+    const docIds = shots.flatMap((s) => (s.state === "done" && s.docId ? [s.docId] : []));
+    setBusy(true);
+    setShareUrl(null);
+    if (docIds.length) {
+      const res = await fetch(`/api/intake/${token}/share`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ plate, doc_ids: docIds }),
+      }).catch(() => null);
+      const json = res?.ok ? ((await res.json().catch(() => ({}))) as { token?: unknown }) : {};
+      if (typeof json.token === "string") setShareUrl(`${window.location.origin}/s/${json.token}`);
+    }
+    setBusy(false);
+    setFinished(true);
+  }
+
   function nextCar() {
     shots.forEach((s) => URL.revokeObjectURL(s.preview));
     setShots([]);
     setPlate(null);
     setPlateInput("");
     setFinished(false);
+    setShareUrl(null);
     setError(null);
   }
 
@@ -172,8 +197,8 @@ export default function IntakeCapture({ token, businessName }: { token: string; 
 
           <button
             type="button"
-            onClick={() => setFinished(true)}
-            disabled={uploading > 0 || done === 0}
+            onClick={() => void finish()}
+            disabled={busy || uploading > 0 || done === 0}
             className="mt-auto w-full rounded-xl border border-zinc-300 py-4 text-lg font-medium text-zinc-800 disabled:opacity-40"
           >
             סיום
@@ -186,6 +211,16 @@ export default function IntakeCapture({ token, businessName }: { token: string; 
           <div className="text-5xl">✅</div>
           <p className="text-xl font-semibold text-zinc-900">התקבל — {done} תמונות</p>
           <p className="text-sm text-zinc-500">המשרד יראה את הרכב במערכת.</p>
+          {shareUrl && plate && (
+            <a
+              href={`https://wa.me/?text=${encodeURIComponent(`תמונות רכב ${formatPlate(plate)}:\n${shareUrl}`)}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="block w-full rounded-xl border border-emerald-600 py-4 text-lg font-semibold text-emerald-700"
+            >
+              שליחה לשמאי בוואטסאפ
+            </a>
+          )}
           <button type="button" onClick={nextCar} className="w-full rounded-xl bg-blue-700 py-4 text-lg font-semibold text-white">
             רכב נוסף
           </button>

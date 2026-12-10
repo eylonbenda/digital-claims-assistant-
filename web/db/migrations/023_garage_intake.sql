@@ -22,6 +22,13 @@ alter table claims add column if not exists plate text;
 -- A car photographed in the yard that the clerk hasn't turned into a claim yet.
 alter table claims add column if not exists intake_pending boolean not null default false;
 
+-- A share link created from the capture screen ("שליחה לשמאי") shows only the
+-- photos shot in that session (their claim_documents ids), never the rest of the
+-- claim — so the anonymous capture link can't be used to read a claim by plate.
+-- Null = every car photo on the claim (the clerk's link, migration 020). Scoped
+-- links are separate rows and don't revoke the clerk's link.
+alter table claim_shares add column if not exists doc_ids uuid[];
+
 create index if not exists claims_agent_plate_idx on claims (agent_id, plate) where plate is not null;
 create index if not exists claims_intake_pending_idx on claims (agent_id) where intake_pending;
 

@@ -229,15 +229,16 @@ export default async function ClaimDetailPage({
 
   // The appraiser link, read on its own and best-effort: until migration 020 is
   // applied the table does not exist, and that must hide the card, not break the page.
-  const { data: shareRow, error: shareErr } = await supabase
+  // Only the clerk's link (doc_ids null): one made on the capture screen shows a
+  // few photos and is not hers to copy. "*" so this works before migration 023.
+  const { data: shareRows, error: shareErr } = await supabase
     .from("claim_shares")
-    .select("token, expires_at")
+    .select("*")
     .eq("claim_id", id)
     .is("revoked_at", null)
     .gt("expires_at", new Date().toISOString())
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .order("created_at", { ascending: false });
+  const shareRow = (shareRows ?? []).find((r) => !Array.isArray(r.doc_ids)) as { token: string; expires_at: string } | undefined;
   if (shareErr) {
     console.error(
       `claim share read failed (${shareErr.message}) — card hidden. Check that migration 020_claim_shares.sql has been applied to this database.`,

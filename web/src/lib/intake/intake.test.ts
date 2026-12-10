@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatPlate, isIntakeToken, matchByPlate, normalizePlate, parseIntakePlate } from "./intake";
+import { formatPlate, isIntakeToken, matchByPlate, normalizePlate, parseDocIds, parseIntakePlate } from "./intake";
 
 describe("parseIntakePlate", () => {
   it("keeps the digits of a plausible plate", () => {
@@ -53,5 +53,21 @@ describe("tokens and digits", () => {
 
   it("normalizePlate tolerates null", () => {
     expect(normalizePlate(null)).toBe("");
+  });
+});
+
+describe("parseDocIds", () => {
+  const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+
+  it("accepts 1–60 uuids and drops repeats", () => {
+    expect(parseDocIds([id(1), id(2), id(1)])).toEqual([id(1), id(2)]);
+    expect(parseDocIds(Array.from({ length: 60 }, (_, i) => id(i)))).toHaveLength(60);
+  });
+
+  it("refuses empty, oversized, non-uuid and non-array input", () => {
+    expect(parseDocIds([])).toBeNull();
+    expect(parseDocIds(Array.from({ length: 61 }, (_, i) => id(i)))).toBeNull();
+    expect(parseDocIds([id(1), "1 or 1=1"])).toBeNull();
+    expect(parseDocIds(id(1))).toBeNull();
   });
 });

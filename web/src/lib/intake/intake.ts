@@ -52,4 +52,13 @@ export function matchByPlate(candidates: PlateCandidate[], plate: string): strin
   return hits[0]?.id ?? null;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+/** The photo ids a capture session asks to share: 1–MAX_INTAKE_PHOTOS distinct uuids, or null. */
+export function parseDocIds(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_INTAKE_PHOTOS) return null;
+  if (!value.every((v) => typeof v === "string" && UUID.test(v))) return null;
+  return [...new Set(value as string[])];
+}
+
 export const intakeUrl = (origin: string, token: string) => `${origin}/i/${token}`;

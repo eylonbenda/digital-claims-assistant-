@@ -20,7 +20,7 @@ export async function findOpenClaimByPlate(
   svc: SupabaseClient,
   agentId: string,
   plate: string,
-): Promise<{ id: string; pending: boolean } | null> {
+): Promise<{ id: string; pending: boolean; hasPlate: boolean } | null> {
   const { data, error } = await svc
     .from("claims")
     .select(
@@ -38,7 +38,8 @@ export async function findOpenClaimByPlate(
     plate,
   );
   if (!id) return null;
-  return { id, pending: rows.find((r) => r.id === id)!.intake_pending };
+  const row = rows.find((r) => r.id === id)!;
+  return { id, pending: row.intake_pending, hasPlate: !!row.plate };
 }
 
 export type IntakeResult =
@@ -59,6 +60,14 @@ export async function findOrCreateIntake(
   const found = await findOpenClaimByPlate(svc, agentId, plate);
   let claimId = found?.id ?? null;
   const created = !found;
+
+  // A claim the client opened keeps its plate only in summary_json. Record the one
+  // the workshop typed (it just matched), so the list and a capture-screen
+  // appraiser link can show it. Best-effort.
+  if (found && !found.hasPlate) {
+    const { error } = await svc.from("claims").update({ plate }).eq("id", found.id).is("plate", null);
+    if (error) await reportError("/api/intake/[token]", error, { claimId: found.id, step: "plate" });
+  }
 
   if (!claimId) {
     const since = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString();

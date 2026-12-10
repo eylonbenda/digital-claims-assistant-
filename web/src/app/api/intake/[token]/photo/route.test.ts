@@ -16,7 +16,7 @@ vi.mock("@/lib/supabase/service", () => ({
 }));
 vi.mock("@/lib/intake/load", () => ({
   loadIntakeAgent: async () => state.agent,
-  findOpenClaimByPlate: async () => state.claim,
+  findOpenClaimByPlate: async () => state.claim && { ...state.claim, hasPlate: true },
 }));
 const storeClaimDocument = vi.fn(async (..._a: unknown[]) => ({ id: "d1", path: "c1/car_photo/1.jpg" }));
 vi.mock("@/lib/claims/store-document", () => ({ storeClaimDocument: (...a: unknown[]) => storeClaimDocument(...a) }));
@@ -50,6 +50,7 @@ describe("POST /api/intake/[token]/photo", () => {
   it("files a photo on a pending intake without starting the task engine", async () => {
     const res = await post(JPEG);
     expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, id: "d1" });
     expect(storeClaimDocument.mock.calls[0].slice(1, 3)).toEqual(["c1", "car_photo"]);
     expect(runEngine).not.toHaveBeenCalled();
   });

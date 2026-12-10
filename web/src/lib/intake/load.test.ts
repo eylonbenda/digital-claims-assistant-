@@ -27,6 +27,10 @@ function fakeSvc(opts: { claims?: ClaimRow[]; createdToday?: number; agent?: { i
           const list = { eq: () => list, not: async () => ({ data: opts.claims ?? [], error: null }) };
           return list;
         },
+        update: (row: { plate: string }) => {
+          const chain = { eq: () => chain, is: async () => (writes.push(`set plate ${row.plate}`), { error: null }) };
+          return chain;
+        },
         insert: (row: { plate: string; intake_pending: boolean }) => {
           writes.push(`insert claim ${row.plate} pending=${row.intake_pending}`);
           return { select: () => ({ single: async () => ({ data: { id: "new" }, error: null }) }) };
@@ -47,7 +51,8 @@ describe("findOrCreateIntake", () => {
     const svc = fakeSvc({ claims: [row("c1", { collected_plate: "12-345-67" })] });
     const r = await findOrCreateIntake(svc as never, "a1", "1234567", now);
     expect(r).toEqual({ ok: true, claimId: "c1", created: false });
-    expect(svc.writes).toEqual(['event intake_received {"created":false}']);
+    // The client's claim had no claims.plate: the workshop's is recorded.
+    expect(svc.writes).toEqual(["set plate 1234567", 'event intake_received {"created":false}']);
   });
 
   it("opens a pending claim for an unknown plate", async () => {

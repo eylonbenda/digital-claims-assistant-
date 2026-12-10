@@ -20,11 +20,14 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   if (claim.status === "closed") return Response.json({ error: "claim is closed" }, { status: 409 });
 
   const now = new Date();
+  // Only the clerk's previous link: one the workshop sent from the capture screen
+  // (doc_ids set, migration 023) is the appraiser's and keeps working.
   const { error: revokeErr } = await supabase
     .from("claim_shares")
     .update({ revoked_at: now.toISOString() })
     .eq("claim_id", id)
-    .is("revoked_at", null);
+    .is("revoked_at", null)
+    .is("doc_ids", null);
   if (revokeErr) return serverError(WHERE, revokeErr, { claimId: id, step: "revoke previous" });
 
   const { data: share, error } = await supabase
@@ -37,8 +40,9 @@ export async function POST(_request: Request, { params }: { params: Promise<{ id
   return Response.json({ ok: true, token: share.token, expires_at: share.expires_at });
 }
 
-// DELETE /api/claims/[id]/share — the link stops working at once. Allowed on a
-// closed claim too: closing a claim is no reason to leave a link open.
+// DELETE /api/claims/[id]/share — every link on the claim stops working at once,
+// including ones the workshop sent from the capture screen. Allowed on a closed
+// claim too: closing a claim is no reason to leave a link open.
 export async function DELETE(_request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const supabase = await createClient();
