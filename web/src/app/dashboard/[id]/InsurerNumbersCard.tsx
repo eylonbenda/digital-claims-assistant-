@@ -48,6 +48,16 @@ function RefRow({
   const [draft, setDraft] = useState(value ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What the server saved, shown until the refreshed `value` prop arrives. On this
+  // heavy page router.refresh() can take seconds, and showing the stale prop read as
+  // "לא הוזן" right after a save, inviting a second entry (pilot, 2026-12-10).
+  const [saved, setSaved] = useState<{ value: string | null } | null>(null);
+  const [prevValue, setPrevValue] = useState(value);
+  if (value !== prevValue) {
+    setPrevValue(value);
+    setSaved(null);
+  }
+  const shown = saved ? saved.value : value;
 
   async function put(next: string): Promise<boolean> {
     setBusy(true);
@@ -58,11 +68,14 @@ function RefRow({
       body: JSON.stringify({ [field]: next }),
     });
     setBusy(false);
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
-      const json = await res.json().catch(() => ({}));
-      setError((json as { error?: string }).error ?? "השמירה נכשלה");
+      setError(typeof json.error === "string" ? json.error : "השמירה נכשלה");
       return false;
     }
+    // The route answers with the stored (trimmed, or null when cleared) value.
+    const stored = json[field];
+    setSaved({ value: typeof stored === "string" ? stored : stored === null ? null : next.trim() || null });
     router.refresh();
     return true;
   }
@@ -78,19 +91,19 @@ function RefRow({
         <div className="flex items-baseline justify-between gap-4">
           <span className="shrink-0 text-zinc-500">{REF_LABEL[field]}</span>
           <span className="flex items-baseline gap-2">
-            <span dir="ltr" className={value === null ? "text-zinc-400" : "font-medium text-zinc-800"}>
-              {value ?? "לא הוזן"}
+            <span dir="ltr" className={shown === null ? "text-zinc-400" : "font-medium text-zinc-800"}>
+              {shown ?? "לא הוזן"}
             </span>
             <button
               type="button"
-              onClick={() => { setDraft(value ?? ""); setEditing(true); }}
+              onClick={() => { setDraft(shown ?? ""); setEditing(true); }}
               className="text-xs font-medium text-brand hover:underline"
             >
-              {value === null ? "הוספה" : "עריכה"}
+              {shown === null ? "הוספה" : "עריכה"}
             </button>
           </span>
         </div>
-        {value === null && suggested && (
+        {shown === null && suggested && (
           <div className="mt-1.5 flex items-center justify-between gap-2 rounded-lg bg-amber-50 px-3 py-1.5 text-xs text-amber-800">
             <span>
               נמצא במייל מהמבטחת: <span dir="ltr" className="font-medium">{suggested}</span>
