@@ -8,6 +8,7 @@ export const EMAIL_COPY = {
   assignNoResults: "לא נמצא תיק מתאים",
   assignFailed: "השיוך נכשל — נסו שוב",
   unassign: "ביטול שיוך",
+  matchedByPlate: "שויך אוטומטית לפי מספר הרכב והמבטחת",
   unassignConfirm: "להחזיר את המייל לדואר הנכנס?",
   unassignYes: "כן, להחזיר",
   unassignNo: "ביטול",

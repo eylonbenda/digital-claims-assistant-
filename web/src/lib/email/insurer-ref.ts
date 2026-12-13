@@ -52,10 +52,15 @@ export function claimByInsurerNumber(subject: string, refs: InsurerRef[]): strin
 }
 
 // "מס' תביעה", "מספר התביעה", "תביעה מס.", "מס׳ הפוליסה" … followed by the number.
+// A few insurers prefix letters (weSure: "מס' תביעה -AI00125398000100"); they are kept
+// as written and dropped when matching (normalizeRef).
 const NO = `מס(?:פר|['׳"’.])?`;
-const NUMBER = String.raw`\s*[:#-]?\s*(\d[\d/-]*\d)`;
+const NUMBER = String.raw`\s*[:#-]?\s*([A-Za-z]{0,3}\d[\d/-]*\d)`;
+// "נפתחה תביעה 7426000030052" (Hachshara) names the number with no "מס'". Bare, only a
+// long number counts: 9+ digits is past any plate (7–8) and any year or amount.
+const BARE_CLAIM = String.raw`ה?תביעה\s*[:#-]?\s*([A-Za-z]{0,3}\d{9,})(?![\d/-])`;
 const LABELLED = {
-  claim: new RegExp(`(?:${NO}\\s*ה?תביעה|ה?תביעה\\s*${NO})${NUMBER}`, "g"),
+  claim: new RegExp(`(?:${NO}\\s*ה?תביעה|ה?תביעה\\s*${NO})${NUMBER}|${BARE_CLAIM}`, "g"),
   policy: new RegExp(`(?:${NO}\\s*ה?פוליסה|ה?פוליסה\\s*${NO})${NUMBER}`, "g"),
 } as const;
 
@@ -64,15 +69,17 @@ export type RefKind = keyof typeof LABELLED;
 /**
  * The number an insurer's mail states for this kind ("מס' התביעה 0261200030296"), as
  * written, when the texts state exactly one (leading zeros aside). Null when none, or
- * when they disagree: a proposal the clerk confirms, never a guess between two.
+ * when they disagree: never a guess between two. The cockpit card offers it; ingest
+ * stores it unasked only for insurer mail it filed itself (saveStatedNumber).
  */
 export function statedRef(texts: (string | null | undefined)[], kind: RefKind): string | null {
   const found = new Map<string, string>();
   for (const text of texts) {
     if (!text) continue;
     for (const m of text.matchAll(LABELLED[kind])) {
-      const n = normalizeRef(m[1]);
-      if (n && !found.has(n)) found.set(n, m[1]);
+      const raw = m[1] ?? m[2]; // labelled, or the bare claim form
+      const n = normalizeRef(raw);
+      if (n && !found.has(n)) found.set(n, raw);
     }
   }
   return found.size === 1 ? [...found.values()][0] : null;

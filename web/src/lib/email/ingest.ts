@@ -1,7 +1,8 @@
 import { INBOUND_MAX_BYTES, overBudget, storageName } from "./budget";
 import { addressOf, classifyKind, isAutoReply, isOwnMail, parseAlias, singleReplyTo } from "./classify";
 import { ACK_WINDOW_MS, matchAck, matchClaim, type RecentEmail } from "./match";
-import type { InsurerRef } from "./insurer-ref";
+import { normalizeRef, statedRef, type InsurerRef } from "./insurer-ref";
+import { claimByPlateAndInsurer, domainOf, type PlateClaim } from "./plate-match";
 import { HANDLED_AUTO } from "./pending";
 import type { EmailKind, InboundEmail, MatchMethod } from "./types";
 
@@ -48,6 +49,13 @@ export type EmailStore = {
   insurerRefs(agentId: string): Promise<InsurerRef[]>;
   // Message-ID of each stored message already on a claim → that claim.
   threadIndex(agentId: string): Promise<Map<string, string>>;
+  // The business's open claims with their plates and insurer domains, for the plate +
+  // insurer match (claimByPlateAndInsurer). Read only when nothing else matched.
+  // ownDomains: the business's and our own mail domains, never an insurer's.
+  plateClaims(agentId: string, ownDomains: string[]): Promise<PlateClaim[]>;
+  // Stores the insurer claim number an insurer's mail states, on a claim that has none
+  // yet. False when the claim already has one, or before migration 022.
+  saveStatedClaimNumber(claimId: string, value: string, emailId: string): Promise<boolean>;
   // The business's stored messages, sent and received, since the given ISO time.
   recentEmails(agentId: string, since: string): Promise<RecentEmail[]>;
   upload(path: string, bytes: Uint8Array, mime: string | null): Promise<void>;
@@ -93,6 +101,11 @@ export async function ingestInbound(
   ]);
   const sender = addressOf(email.from);
   let match: { claimId: string; method: MatchMethod } | null = matchClaim(email, { claimIds, claimByMessageId, insurerRefs });
+  if (!match && sender) {
+    const ownDomains = [opts.inboundDomain, domainOf(agent.claims_mailbox ?? "")].filter(Boolean);
+    const claimId = claimByPlateAndInsurer(sender, [email.subject, email.text], await store.plateClaims(agent.id, ownDomains));
+    if (claimId) match = { claimId, method: "plate_insurer" };
+  }
   if (!match && sender) {
     const since = new Date((opts.now?.() ?? new Date()).getTime() - ACK_WINDOW_MS).toISOString();
     const claimId = matchAck(sender, await store.recentEmails(agent.id, since));
@@ -143,9 +156,41 @@ export async function ingestInbound(
       : {}),
   });
   if (attachments.length) await store.insertAttachments(attachments);
+  if (match) await saveStatedNumber(email, match, kind, emailId, insurerRefs, store);
 
   return {
     outcome: "stored", emailId, agentId: agent.id, claimId: match?.claimId ?? null, kind,
     alias: alias!, claimsMailbox: agent.claims_mailbox, files,
   };
+}
+
+// Methods whose match is our own evidence (a token, a thread, plate + insurer). Not
+// "insurer_number" (the number is already stored) and not "auto_ack" (a guess).
+const SAVES_NUMBER: ReadonlySet<MatchMethod> = new Set(["subject_id", "thread", "plate_insurer"]);
+
+// An insurer's mail filed on a claim that states its claim number ("נפתחה תביעה
+// 7426000030052") stores it on the claim when the claim has none, so the insurer's
+// later system mail, which carries only that number, files itself (claimByInsurerNumber).
+// Only from the insurer, only one stated number (statedRef), never a number another
+// claim of the business already holds. A failure here is logged, not thrown: the
+// message is stored, and a retry would only see a duplicate.
+async function saveStatedNumber(
+  email: InboundEmail,
+  match: { claimId: string; method: MatchMethod },
+  kind: EmailKind,
+  emailId: string,
+  refs: InsurerRef[],
+  store: EmailStore,
+): Promise<void> {
+  if (!SAVES_NUMBER.has(match.method)) return;
+  if (kind !== "insurer" && match.method !== "plate_insurer") return;
+  const stated = statedRef([email.subject, email.text], "claim");
+  if (!stated) return;
+  const n = normalizeRef(stated);
+  if (refs.some((r) => r.claimId !== match.claimId && normalizeRef(r.claimNumber) === n)) return;
+  try {
+    await store.saveStatedClaimNumber(match.claimId, stated, emailId);
+  } catch (err) {
+    console.error(`insurer claim number not saved (claim ${match.claimId}, email ${emailId})`, err);
+  }
 }
