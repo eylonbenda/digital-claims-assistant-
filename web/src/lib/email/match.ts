@@ -34,7 +34,8 @@ export type MatchCandidates = {
 // Last, the insurer's own numbers: system mail from an insurer carries its claim or
 // policy number and nothing of ours. A subject number counts when it equals a number
 // the clerk stored on exactly one claim of this business (see claimByInsurerNumber).
-// What none of these finds goes to matchAck() below.
+// What none of these finds goes, in ingest, to the plate + insurer match
+// (claimByPlateAndInsurer, never a plate alone) and then to matchAck() below.
 export function matchClaim(
   email: Pick<InboundEmail, "subject" | "inReplyTo" | "references"> & { text?: string | null },
   candidates: MatchCandidates,

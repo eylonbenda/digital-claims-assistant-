@@ -170,13 +170,16 @@ claim_emails    (id, agent_id → agents, claim_id → claims (nullable),
                  -- email sent to insurers and what comes back (migration 013, email
                  --   relay phase 1). direction: outbound | inbound · kind: business |
                  --   insurer | other · claim_id null = not yet filed on a claim ·
-                 --   match_method: subject_id | thread | auto_ack | insurer_number | manual (subject_id
+                 --   match_method: subject_id | thread | auto_ack | insurer_number | plate_insurer | manual (subject_id
                  --   also covers the short id on a quoted Subject:/נושא: line in the
                  --   body; migration 016:
                  --   auto_ack — an insurer's automatic acknowledgement reply, filed by
                  --   timing on the claim just sent to its address, see matchAck() in
                  --   web/src/lib/email/match.ts; migration 022: insurer_number — the
-                 --   subject carries an insurer claim/policy number stored on one claim)
+                 --   subject carries an insurer claim/policy number stored on one claim;
+                 --   migration 024: plate_insurer — sender domain is the claim's insurer
+                 --   and a plate in the mail is on exactly one open claim, see
+                 --   web/src/lib/email/plate-match.ts)
                  --   · provider_id is the
                  --   provider's id — the idempotency key for a repeat webhook delivery ·
                  --   delivery_failed is set by a provider bounce/failed webhook event on

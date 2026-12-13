@@ -8,8 +8,9 @@ type Key = keyof typeof REF_LABEL;
 
 // The insurer's own claim and policy number (migration 022). Insurer system mail
 // carries only these, so once one is here such mail is filed on this claim by itself.
-// A number the claim's insurer mail states ("מס' התביעה …") is offered, never saved
-// without the clerk.
+// A claim number stated in insurer mail that ingest filed on the claim is saved by
+// ingest itself when the field is empty (saveStatedNumber in lib/email/ingest.ts).
+// Anything else the claim's insurer mail states ("מס' התביעה …") is only offered here.
 export default function InsurerNumbersCard({
   claimId,
   values,

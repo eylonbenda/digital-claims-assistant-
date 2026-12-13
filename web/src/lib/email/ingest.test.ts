@@ -3,6 +3,7 @@ import { INBOUND_MAX_BYTES } from "./budget";
 import { FORWARD_HEADER } from "./classify";
 import { ingestInbound, type AttachmentRow, type EmailRow, type EmailStore } from "./ingest";
 import type { InsurerRef } from "./insurer-ref";
+import type { PlateClaim } from "./plate-match";
 import { ACK_WINDOW_MS, type RecentEmail } from "./match";
 import type { InboundEmail } from "./types";
 
@@ -16,6 +17,9 @@ type Fake = EmailStore & {
   uploads: { path: string; size: number; mime: string | null }[];
   // Outbound messages, which ingest never writes: agent, claim, recipient, time sent.
   sent: { agentId: string; claimId: string; to: string; at: string }[];
+  // Open claims for the plate + insurer match, per business, and the numbers saved.
+  plates: Record<string, PlateClaim[]>;
+  savedNumbers: { claimId: string; value: string; emailId: string }[];
 };
 
 // Two businesses: "cohen" owns CLAIM, "levi" owns OTHER_CLAIM.
@@ -32,7 +36,12 @@ function fakeStore(over: Partial<EmailStore> = {}): Fake {
     "agent-levi": [{ claimId: OTHER_CLAIM, claimNumber: "0261200030296", policyNumber: null, closed: false }],
   };
   const store: Fake = {
-    emails: [], attachments: [], uploads: [], sent: [],
+    emails: [], attachments: [], uploads: [], sent: [], plates: {}, savedNumbers: [],
+    plateClaims: async (agentId) => store.plates[agentId] ?? [],
+    saveStatedClaimNumber: async (claimId, value, emailId) => {
+      store.savedNumbers.push({ claimId, value, emailId });
+      return true;
+    },
     hasProviderId: async (id) => store.emails.some((e) => e.provider_id === id),
     agentByAlias: async (alias) => agents[alias] ?? null,
     claimIds: async (agentId) => claims[agentId] ?? [],
@@ -304,5 +313,66 @@ describe("ingestInbound: Reply-To and References", () => {
     );
     expect(store.emails[0].reply_to).toBeNull();
     expect(store.emails[0].references).toBeNull();
+  });
+});
+
+describe("ingestInbound: an insurer's first message (plate + insurer)", () => {
+  const first = (over: Partial<InboundEmail> = {}) =>
+    email({
+      from: "tviot <tviot@fnx.co.il>", subject: "נפתחה תביעה 7426000030052", inReplyTo: null, references: [],
+      text: "שלום רב, בחברתנו נפתחה תביעה. מספר רישוי:294-24-804.",
+      ...over,
+    });
+
+  it("files it on the one open claim with that plate at that insurer, and saves the claim number", async () => {
+    const store = fakeStore();
+    store.plates["agent-cohen"] = [{ claimId: CLAIM, plates: ["29424804"], domains: ["fnx.co.il"] }];
+    const result = await ingestInbound(first(), store, opts);
+    expect(result).toMatchObject({ outcome: "stored", claimId: CLAIM });
+    expect(store.emails[0]).toMatchObject({ claim_id: CLAIM, match_method: "plate_insurer" });
+    expect(store.savedNumbers).toEqual([{ claimId: CLAIM, value: "7426000030052", emailId: "email-1" }]);
+  });
+
+  it("leaves it unfiled when the plate fits two open claims", async () => {
+    const store = fakeStore();
+    store.plates["agent-cohen"] = [
+      { claimId: CLAIM, plates: ["29424804"], domains: ["fnx.co.il"] },
+      { claimId: OTHER_CLAIM, plates: ["29424804"], domains: ["fnx.co.il"] },
+    ];
+    await ingestInbound(first(), store, opts);
+    expect(store.emails[0]).toMatchObject({ claim_id: null, match_method: null });
+    expect(store.savedNumbers).toEqual([]);
+  });
+
+  it("never looks at another business's claims", async () => {
+    const store = fakeStore();
+    store.plates["agent-levi"] = [{ claimId: OTHER_CLAIM, plates: ["29424804"], domains: ["fnx.co.il"] }];
+    await ingestInbound(first(), store, opts);
+    expect(store.emails[0].claim_id).toBeNull();
+  });
+
+  it("does not save a number another claim of the business already holds", async () => {
+    const store = fakeStore();
+    store.plates["agent-cohen"] = [{ claimId: OTHER_CLAIM, plates: ["29424804"], domains: ["fnx.co.il"] }];
+    // CLAIM (cohen's refs) holds 0261200030296; the message states the same number.
+    await ingestInbound(first({ subject: "עדכון", text: "נפתחה תביעה 261200030296. מספר רישוי 294-24-804" }), store, opts);
+    expect(store.emails[0]).toMatchObject({ claim_id: OTHER_CLAIM, match_method: "plate_insurer" });
+    expect(store.savedNumbers).toEqual([]);
+  });
+
+  it("saves the number from an insurer reply filed by subject, not from someone else's", async () => {
+    const insurer = fakeStore();
+    await ingestInbound(email({ text: "מס' תביעה: 7426000030052" }), insurer, opts);
+    expect(insurer.savedNumbers).toEqual([{ claimId: CLAIM, value: "7426000030052", emailId: "email-1" }]);
+
+    const client = fakeStore();
+    await ingestInbound(email({ from: "client@gmail.com", text: "מס' תביעה: 7426000030052" }), client, opts);
+    expect(client.savedNumbers).toEqual([]);
+  });
+
+  it("stores the message even when saving the number fails", async () => {
+    const store = fakeStore({ saveStatedClaimNumber: async () => { throw new Error("db down"); } });
+    store.plates["agent-cohen"] = [{ claimId: CLAIM, plates: ["29424804"], domains: ["fnx.co.il"] }];
+    await expect(ingestInbound(first(), store, opts)).resolves.toMatchObject({ outcome: "stored", claimId: CLAIM });
   });
 });
