@@ -13,6 +13,8 @@ import {
   ACCENT, CYCLE_COLOR, DEEMPHASIS, STAGE_COLOR, STATUS_CRITICAL,
   HBar, Icon, IconTile, Meter, SegmentedBar, Swatch, type IconName, type Tone,
 } from "./charts";
+import { Card } from "./parts";
+import { OverviewTabs } from "./OverviewTabs";
 
 // Numbers for the owner and the clerk: where the claims stand, what is waiting on
 // insurers, how long each step takes. Aggregates only — the claims themselves are
@@ -94,6 +96,8 @@ export default async function OverviewPage() {
         <h1 className="text-2xl font-extrabold text-ink">{OVERVIEW_TITLE}</h1>
         <p className="mt-1 text-sm text-muted">{C.subtitle}</p>
       </div>
+
+      <OverviewTabs active="now" />
 
       {!money && (
         <p className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
@@ -276,25 +280,6 @@ const STAGE_ICON: Record<(typeof OPEN_STAGES)[number], { name: IconName; tone: T
   sent: { name: "send", tone: "blue" },
   awaiting_payment: { name: "wallet", tone: "violet" },
 };
-
-function Card({
-  icon, tone, title, hint, children,
-}: {
-  icon: IconName; tone: Tone; title: string; hint: string; children: React.ReactNode;
-}) {
-  return (
-    <section className="rounded-2xl border border-zinc-200 bg-white p-5">
-      <div className="mb-4 flex items-start gap-3">
-        <IconTile name={icon} tone={tone} />
-        <div>
-          <h2 className="text-base font-bold text-zinc-900">{title}</h2>
-          <p className="mt-0.5 text-xs text-zinc-500">{hint}</p>
-        </div>
-      </div>
-      {children}
-    </section>
-  );
-}
 
 // The sum, and how much of the group it covers — a partial sum must say so.
 function MoneyLine({ m }: { m: Money }) {

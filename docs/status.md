@@ -1,6 +1,6 @@
 # Status & Next Steps
 
-> **Session breadcrumb** — read this first when resuming. Last updated **2026-12-10**.
+> **Session breadcrumb** — read this first when resuming. Last updated **2026-12-17**.
 > Source of truth is still the individual docs; this is just "where we are + what's next" so a fresh session can pick up without a recap.
 
 ## How to resume
@@ -804,3 +804,11 @@ cd web ; npm run dev
 - **Matching** (`web/src/lib/email/plate-match.ts`, run by `ingestInbound` after `matchClaim` and before `matchAck`): a plate in the subject/body (7–8 digits; dashes allowed; dates, phones and letter-glued numbers skipped) **and** a sender domain that is one of the claim's insurers. The claim's insurers are directory domains of `policy_insurer`/`at_fault_insurer`/third parties, plus the domains its mail was sent to, minus public mail and our own domains. Exactly one **open** claim must fit; otherwise the message stays in the inbox. A plate alone is still never trusted. Shown on the bubble as "שויך אוטומטית לפי מספר הרכב והמבטחת"; a wrong match is undone with "ביטול שיוך".
 - **Claim number saved automatically:** when insurer mail filed by `subject_id`/`thread`/`plate_insurer` states exactly one claim number (`statedRef`, which now also reads bare "נפתחה תביעה <9+ digits>" and "AI00125398000100"), it is stored on `claims.insurer_claim_number`. That happens only when the field is empty and no other claim holds the number, and it logs `insurer_numbers_updated` with `source:'email'`. Later system mail then files itself by `insurer_number`. Failures are logged, not thrown.
 - Unit-tested (`plate-match.test.ts` with the real 2026-12-09 messages, `insurer-ref.test.ts`, `ingest.test.ts`); the `plateClaims` PostgREST query was run read-only against dev. **Not verified on a real inbound message.**
+
+### Done since last sync (2026-12-17 — owner's monthly report, version 1)
+- **No migration.** New tab **"דוח חודשי"** at `/dashboard/overview/report`, beside the existing overview (now tab "מצב עכשיו"). Built from the features doc's spec for a garage in an insurer arrangement (הסדר): no money, since those claims carry no demand amount and the garage may track received payments elsewhere.
+- Seven figures, this month (to today) against the previous one: cars in (`car_at_garage` tick, with a note on claims sent without that tick), claims opened by track, median days open → sent / approval request, request → insurer approval (`route_approved`, else the first handling change to approved / partial / paid), car in → paid or closed; open claims with no movement for more than 7 days, with their stage (current month only); and the share of clients who finished the link themselves. Medians hide under 3 claims, as on the overview.
+- Months are cut at midnight Israel time (`web/src/lib/overview/month.ts`); `?m=YYYY-MM` moves between months. Yard captures (`intake_pending`) are not counted as claims; that read is best-effort.
+- Limits: milestone ticks before 2026-10-09 have no date, so older claims drop out of the time figures; `approval_requested` and `payment_received` are system milestones with no `milestone_ticked` row, so the report dates them from `submission_confirmed` / `handling_changed` instead.
+- Unit-tested (`monthly.test.ts`, `month.test.ts`). **Not rendered in a browser or run against a real database.**
+- Not built yet (spec): the monthly email with a one-page PDF to the owner, and version 2 (expected amount from the appraiser report, amount received).
