@@ -38,7 +38,15 @@ export type ClaimFlags = {
   // pulls the licence data from משרד הרישוי instead (pilot, 2026-11-30).
   // Not a claims column: derived by licenceOneSide(), so it ships without a migration.
   licence_one_side: boolean;
+  // Third-party claim settled on the appraiser's estimate, car not repaired
+  // ("דו"ח גלובלי"). Only meaningful on third_party_report.
+  no_repair: boolean;
 };
+
+// Repair artefacts a no-repair third_party_report never produces — no invoice, no
+// receipt, the car never enters a garage. Dropped (not just unblocked) so the chase
+// never asks for them; flipping the flag back restores them with their uploads intact.
+export const NO_REPAIR_DROPPED_KEYS = ["garage_invoice", "repair_receipt", "car_at_garage"] as const;
 
 // Key under claims.checklist_state where the agent's own answer is stored.
 export const LICENCE_ONE_SIDE_KEY = "licence_one_side";
@@ -61,6 +69,7 @@ export function claimFlags(c: {
   business_use?: unknown;
   policy_activated?: unknown;
   garage_network_rider?: unknown;
+  no_repair?: unknown;
   summary_json?: unknown;
   checklist_state?: unknown;
 }): ClaimFlags {
@@ -71,6 +80,7 @@ export function claimFlags(c: {
     policy_activated: !!c.policy_activated,
     garage_network_rider: !!c.garage_network_rider,
     licence_one_side: licenceOneSide(c.summary_json, c.checklist_state),
+    no_repair: !!c.no_repair,
   };
 }
 
@@ -258,6 +268,10 @@ export function computeChecklist(
         .map((i) => (i.key === "loss_confirmation" ? { ...i, mandatory: true } : i));
     } else {
       items = items.filter((i) => i.key !== "loss_confirmation");
+    }
+    if (flags.no_repair) {
+      const dropped: readonly string[] = NO_REPAIR_DROPPED_KEYS;
+      items = items.filter((i) => !dropped.includes(i.key));
     }
   }
 
