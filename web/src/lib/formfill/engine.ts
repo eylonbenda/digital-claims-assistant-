@@ -44,6 +44,9 @@ export type CheckboxField = {
   page?: number;
   size?: number;
   options: Record<string, [number, number]>;
+  // For a single box that means "this text field is filled" (e.g. מגדל's "אני ממנה את
+  // השמאי ___" box ↔ assessor_name): any non-empty value ticks options.yes.
+  ifSet?: boolean;
 };
 export type Field = TextField | CheckboxField;
 export type Template = { insurer: string; srcFile: string; fields: Field[] };
@@ -108,8 +111,9 @@ export async function fillForm(
       const val = get(data, f.key);
       // Booleans match the "yes"/"no" option keys — for on-form כן/לא boxes driven by
       // boolean canonical fields (police.notified, garage.is_arrangement, …).
-      const optKey =
-        typeof val === "boolean" ? (val ? "yes" : "no") : typeof val === "string" ? val : undefined;
+      const optKey = f.ifSet
+        ? val != null && String(val).trim() !== "" ? "yes" : undefined
+        : typeof val === "boolean" ? (val ? "yes" : "no") : typeof val === "string" ? val : undefined;
       const pos = optKey !== undefined ? f.options[optKey] : undefined;
       if (pos) page.drawText("X", { x: pos[0], y: pos[1], size: f.size ?? 11, font, color: MARK });
       continue;
