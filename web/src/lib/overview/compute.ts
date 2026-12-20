@@ -79,7 +79,8 @@ export function owedAmount(c: Pick<OverviewClaim, "demand_amount" | "paid_amount
   return Math.max(0, c.demand_amount - (c.paid_amount ?? 0));
 }
 
-function stat(days: number[]): Stat {
+// Median of whole-ish day counts, or null under MIN_SAMPLE. Shared with the monthly report.
+export function stat(days: number[]): Stat {
   if (days.length < MIN_SAMPLE) return { median: null, n: days.length };
   const s = [...days].sort((a, b) => a - b);
   const mid = Math.floor(s.length / 2);

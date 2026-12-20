@@ -32,6 +32,16 @@ function AmountRow({ claimId, field, value }: { claimId: string; field: Key; val
   const [draft, setDraft] = useState(value === null ? "" : String(value));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // What the server saved, shown until the refreshed `value` prop arrives. On this
+  // heavy page router.refresh() can take seconds, and the stale prop read as a failed
+  // save (same fix as InsurerNumbersCard, pilot 2026-12-10).
+  const [saved, setSaved] = useState<{ value: number | null } | null>(null);
+  const [prevValue, setPrevValue] = useState(value);
+  if (value !== prevValue) {
+    setPrevValue(value);
+    setSaved(null);
+  }
+  const shown = saved ? saved.value : value;
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
@@ -43,11 +53,15 @@ function AmountRow({ claimId, field, value }: { claimId: string; field: Key; val
       body: JSON.stringify({ [field]: draft }),
     });
     setBusy(false);
+    const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
-      const json = await res.json().catch(() => ({}));
-      setError((json as { error?: string }).error ?? "השמירה נכשלה");
+      setError(typeof json.error === "string" ? json.error : "השמירה נכשלה");
       return;
     }
+    // The route answers with the stored amount (null when cleared). Without it, fall
+    // back to the refreshed prop rather than guess from the draft.
+    const stored = json[field];
+    if (typeof stored === "number" || stored === null) setSaved({ value: stored });
     setEditing(false);
     router.refresh();
   }
@@ -57,15 +71,15 @@ function AmountRow({ claimId, field, value }: { claimId: string; field: Key; val
       <div className="flex items-baseline justify-between gap-4 py-2.5">
         <span className="shrink-0 text-zinc-500">{AMOUNT_LABEL[field]}</span>
         <span className="flex items-baseline gap-2">
-          <span className={value === null ? "text-zinc-400" : "font-medium text-zinc-800"}>
-            {value === null ? "לא הוזן" : formatILS(value)}
+          <span className={shown === null ? "text-zinc-400" : "font-medium text-zinc-800"}>
+            {shown === null ? "לא הוזן" : formatILS(shown)}
           </span>
           <button
             type="button"
-            onClick={() => { setDraft(value === null ? "" : String(value)); setEditing(true); }}
+            onClick={() => { setDraft(shown === null ? "" : String(shown)); setEditing(true); }}
             className="text-xs font-medium text-brand hover:underline"
           >
-            {value === null ? "הוספה" : "עריכה"}
+            {shown === null ? "הוספה" : "עריכה"}
           </button>
         </span>
       </div>

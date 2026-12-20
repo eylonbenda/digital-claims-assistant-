@@ -1,6 +1,6 @@
 # Status & Next Steps
 
-> **Session breadcrumb** — read this first when resuming. Last updated **2026-12-09**.
+> **Session breadcrumb** — read this first when resuming. Last updated **2026-12-17**.
 > Source of truth is still the individual docs; this is just "where we are + what's next" so a fresh session can pick up without a recap.
 
 ## How to resume
@@ -793,3 +793,27 @@ cd web ; npm run dev
 - Follow-up to the pilot report on unsaved שמאי / licence fields: every template lacking `assessor_name`, `driver.license_number` or `driver.license_date` was checked against its source PDF. The only real mapping gap was **מגדל's "אני ממנה את השמאי ____ אשר יבצע את אומדן הנזק"** (page 3, section ט) — now mapped in `web/src/lib/formfill/templates/migdal.ts` and render-checked. The checkbox in front of that line is ticked whenever an assessor is named — via a new `ifSet` flag on `CheckboxField` (`web/src/lib/formfill/engine.ts`): any non-empty value ticks `options.yes`.
 - The rest have no box on the form (list in [form-field-map.md](form-field-map.md), "שדות שאין להם תיבה"). הפניקס's "תוקף רשיון מ:" is validity, not issue date, and stays unmapped.
 - **No migration.** Template coordinates plus the `ifSet` checkbox option.
+
+### Done since last sync (2026-12-10 — garage photo intake, Part B of `garage-photo-intake.md`)
+- ⚠️ **This branch adds `web/db/migrations/023_garage_intake.sql`. Apply it to dev AND prod (`claims-pilot`).** It adds `agents.intake_token`, `claims.plate`, `claims.intake_pending`. Numbered 023 because open PR #160 holds 021. Every new read is best-effort, so code deployed first only hides the new UI — but `/api/health` 503s until it is applied.
+- **`/i/[token]`** — the workshop's capture link, no login, mobile: type a plate, shoot photos, "סיום", "רכב נוסף". Photos join the newest open claim of the business with that plate (`claims.plate` or the plate in `summary_json`), else open an `intake_pending` claim. The link reads nothing back.
+- **Dashboard:** "רכבים שהתקבלו במוסך" block above the list; pending intakes are kept out of the list. **Claim page:** `IntakeConfirm` — open as a claim (name + phone → task engine `claim_created`), merge into an existing claim, or delete. **Settings:** capture link card (create / copy / WhatsApp / replace / off).
+- The client wizard gets the workshop's plate pre-filled. A plate that matches a client-opened claim is recorded on its `claims.plate`.
+- **"שליחה לשמאי בוואטסאפ"** on the capture screen's done step: `POST /api/intake/[token]/share` creates a `claim_shares` row with `doc_ids` = the photos that session uploaded (ids the photo route returns, verified as fresh car photos on that claim). `/s/<token>` then shows only those photos and the typed plate. It is a separate row, so the clerk's link isn't revoked; the clerk's "ביטול הקישור" revokes every link on the claim. `claim_shares.doc_ids` is part of migration 023.
+- Caps: 40 new claims per 24h per business, 60 photos per claim, images only (8MB).
+- Unit-tested (rules, find-or-create, photo route). The capture flow and the three dashboard pieces were rendered in a browser against a **stubbed** Supabase — **not** against a real database; confirm, merge and delete were not exercised end to end.
+
+### Done since last sync (2026-12-10 — an insurer's first message files itself by plate + insurer)
+- ⚠️ **This branch adds `web/db/migrations/024_match_plate_insurer.sql`. Apply it to dev AND prod (`claims-pilot`) BEFORE the code deploys.** It adds `plate_insurer` to `claim_emails.match_method`. Without it a message matched that way fails the check constraint: the webhook 500s and the provider retries it until the migration is in.
+- **Why:** on 2026-12-09 three Hachshara messages ("נפתחה תביעה 7426000030052", "הזמנת תיקון", "הזמנת שמאות") and a weSure reply landed in the inbox. They had no short id, no thread, and no insurer number stored yet, but they did have the car's plate.
+- **Matching** (`web/src/lib/email/plate-match.ts`, run by `ingestInbound` after `matchClaim` and before `matchAck`): a plate in the subject/body (7–8 digits; dashes allowed; dates, phones and letter-glued numbers skipped) **and** a sender domain that is one of the claim's insurers. The claim's insurers are directory domains of `policy_insurer`/`at_fault_insurer`/third parties, plus the domains its mail was sent to, minus public mail and our own domains. Exactly one **open** claim must fit; otherwise the message stays in the inbox. A plate alone is still never trusted. Shown on the bubble as "שויך אוטומטית לפי מספר הרכב והמבטחת"; a wrong match is undone with "ביטול שיוך".
+- **Claim number saved automatically:** when insurer mail filed by `subject_id`/`thread`/`plate_insurer` states exactly one claim number (`statedRef`, which now also reads bare "נפתחה תביעה <9+ digits>" and "AI00125398000100"), it is stored on `claims.insurer_claim_number`. That happens only when the field is empty and no other claim holds the number, and it logs `insurer_numbers_updated` with `source:'email'`. Later system mail then files itself by `insurer_number`. Failures are logged, not thrown.
+- Unit-tested (`plate-match.test.ts` with the real 2026-12-09 messages, `insurer-ref.test.ts`, `ingest.test.ts`); the `plateClaims` PostgREST query was run read-only against dev. **Not verified on a real inbound message.**
+
+### Done since last sync (2026-12-17 — owner's monthly report, version 1)
+- **No migration.** New tab **"דוח חודשי"** at `/dashboard/overview/report`, beside the existing overview (now tab "מצב עכשיו"). Built from the features doc's spec for a garage in an insurer arrangement (הסדר): no money, since those claims carry no demand amount and the garage may track received payments elsewhere.
+- Seven figures, this month (to today) against the previous one: cars in (`car_at_garage` tick, with a note on claims sent without that tick), claims opened by track, median days open → sent / approval request, request → insurer approval (`route_approved`, else the first handling change to approved / partial / paid), car in → paid or closed; open claims with no movement for more than 7 days, with their stage (current month only); and the share of clients who finished the link themselves. Medians hide under 3 claims, as on the overview.
+- Months are cut at midnight Israel time (`web/src/lib/overview/month.ts`); `?m=YYYY-MM` moves between months. Yard captures (`intake_pending`) are not counted as claims; that read is best-effort.
+- Limits: milestone ticks before 2026-10-09 have no date, so older claims drop out of the time figures; `approval_requested` and `payment_received` are system milestones with no `milestone_ticked` row, so the report dates them from `submission_confirmed` / `handling_changed` instead.
+- Unit-tested (`monthly.test.ts`, `month.test.ts`). **Not rendered in a browser or run against a real database.**
+- Not built yet (spec): the monthly email with a one-page PDF to the owner, and version 2 (expected amount from the appraiser report, amount received).
