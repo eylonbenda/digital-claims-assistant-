@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { DELETE_BLOCKED_MESSAGE, deleteBlocker } from "@/lib/claims/delete";
+import { isImportedClaim } from "@/lib/claims/existing";
 import { reportError, serverError } from "@/lib/observability/report";
 import { isMissingTableError } from "@/lib/schema-version";
 import type { ClaimType } from "@/lib/tasks/types";
@@ -34,7 +35,7 @@ export async function DELETE(
   // RLS probe: the auth-scoped select returns null for a claim the agent doesn't own.
   const { data: claim } = await supabase
     .from("claims")
-    .select("id, handling_status, checklist_state, claim_type")
+    .select("id, handling_status, checklist_state, claim_type, summary_json")
     .eq("id", id)
     .single();
   if (!claim) return Response.json({ error: "not found" }, { status: 404 });
@@ -55,6 +56,7 @@ export async function DELETE(
     checklistState: (claim.checklist_state as Record<string, boolean> | null) ?? {},
     claimType: claim.claim_type as ClaimType,
     hasOutboundEmail: (outbound ?? 0) > 0,
+    imported: isImportedClaim(claim.summary_json),
   });
   if (blocker) return Response.json({ error: DELETE_BLOCKED_MESSAGE[blocker] }, { status: 409 });
 
@@ -70,12 +72,13 @@ export async function DELETE(
   const paths = [...new Set([...(docs.data ?? []), ...(forms.data ?? [])].map((r) => r.storage_path as string))];
 
   // Compare-and-set on the status the guard saw: a send that lands in between makes
-  // this match 0 rows, and the claim survives.
-  const { error: delErr, count } = await svc
-    .from("claims")
-    .delete({ count: "exact" })
-    .eq("id", id)
-    .is("handling_status", null);
+  // this match 0 rows, and the claim survives. An imported claim is "sent" from the
+  // start, so it is matched on that status instead.
+  const seenStatus = (claim.handling_status as string | null) ?? null;
+  const del = svc.from("claims").delete({ count: "exact" }).eq("id", id);
+  const { error: delErr, count } = await (seenStatus === null
+    ? del.is("handling_status", null)
+    : del.eq("handling_status", seenStatus));
   if (delErr) return serverError(ROUTE, delErr, { claimId: id, step: "delete row" });
   if (!count) return Response.json({ error: DELETE_BLOCKED_MESSAGE.sent }, { status: 409 });
 

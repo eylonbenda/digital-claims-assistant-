@@ -29,6 +29,12 @@ describe("deleteBlocker", () => {
     expect(deleteBlocker({ ...fresh, hasOutboundEmail: true })).toBe("emailed");
   });
 
+  it("lets a claim added after it was sent be deleted, until mail went out from it", () => {
+    const imported = { ...fresh, handlingStatus: "sent", imported: true };
+    expect(deleteBlocker(imported)).toBeNull();
+    expect(deleteBlocker({ ...imported, hasOutboundEmail: true })).toBe("emailed");
+  });
+
   it("has a message for every blocker", () => {
     expect(DELETE_BLOCKED_MESSAGE.sent).toContain("סגירה");
     expect(DELETE_BLOCKED_MESSAGE.emailed).toContain("סגירה");

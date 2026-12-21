@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { waHref } from "@/lib/wa";
+import ExistingClaimForm from "./ExistingClaimForm";
 
 interface CreatedClaim {
   id: string;
@@ -13,6 +14,8 @@ interface CreatedClaim {
 export default function NewClaimForm() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  // "תיק קיים": a claim already with the insurer, added without a client link.
+  const [existing, setExisting] = useState(false);
   const [clientName, setClientName] = useState("");
   const [clientPhone, setClientPhone] = useState("");
   const [busy, setBusy] = useState(false);
@@ -69,7 +72,9 @@ export default function NewClaimForm() {
     setOpen(false);
   }
 
-  const panel = created ? (
+  const panel = open && existing ? (
+    <ExistingClaimForm onCancel={() => setExisting(false)} />
+  ) : created ? (
       <div className="rounded-2xl border border-green-200 bg-green-50 p-5">
         <p className="font-medium text-green-800">התיק נוצר — שלח את הקישור ללקוח</p>
         <div className="mt-3 flex items-center gap-2">
@@ -135,6 +140,14 @@ export default function NewClaimForm() {
         <p className="text-sm text-red-600">{error}</p>
       )}
 
+      <button
+        type="button"
+        onClick={() => setExisting(true)}
+        className="text-sm text-blue-700 underline-offset-2 hover:underline"
+      >
+        התיק כבר נשלח למבטחת? להוספת תיק קיים
+      </button>
+
       <div className="flex gap-2">
         <button
           type="submit"
@@ -160,7 +173,7 @@ export default function NewClaimForm() {
     <div className="relative">
       <button
         type="button"
-        onClick={() => { if (!created) setOpen((o) => !o); }}
+        onClick={() => { if (!created) { setOpen((o) => !o); setExisting(false); } }}
         aria-expanded={open || !!created}
         className="whitespace-nowrap rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800"
       >
