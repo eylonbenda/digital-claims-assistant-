@@ -11,7 +11,7 @@ export const DUE_OFFSETS: Record<string, number> = {
   get_tp_insurer: 2,
   collect_private_report_docs: 10,
   submit_to_tp_insurer: 2,
-  follow_up_tp_insurer: 14,
+  follow_up_tp_insurer: 7, // weekly, as the clerk chases (handling/followup.ts TP_FOLLOW_UP_DAYS)
   request_settlement_approval: 2,
   follow_up_approval: 5,
   schedule_garage: 3,

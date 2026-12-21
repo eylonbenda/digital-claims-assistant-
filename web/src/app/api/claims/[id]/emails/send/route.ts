@@ -18,6 +18,8 @@ import { SEND_ERROR } from "@/lib/email/send";
 import { reportError } from "@/lib/observability/report";
 import type { ClaimType } from "@/lib/tasks/types";
 import { activeDocuments } from "@/lib/claims/active-documents";
+import { AWAITING_INSURER, followUpKeyFor } from "@/lib/handling/followup";
+import { EV_INSURER_NUDGED, NUDGE_AFTER_DAYS } from "@/lib/handling/nudge";
 
 const WHERE = "/api/claims/[id]/emails/send";
 const DUPLICATE_WINDOW_MS = 10 * 60 * 1000;
@@ -39,6 +41,7 @@ function stableId(claimId: string, key: string): string {
 // POST /api/claims/[id]/emails/send
 // Body: { replyTo?: emailId, recipient?: string, body: string, documentIds: string[],
 //         completions?: boolean,
+//         nudge?: boolean,        // a reminder to a silent insurer (lib/handling/nudge.ts)
 //         idempotencyKey: string,  // ONE per open form — see the contract below
 //         confirmed: true }
 // A reply to an insurer's email on the claim, or a new email to an address already on
@@ -81,7 +84,8 @@ export async function POST(
     typeof body.idempotencyKey !== "string" ||
     !KEY_RE.test(body.idempotencyKey) ||
     isReply === isNew ||
-    (body.completions !== undefined && typeof body.completions !== "boolean")
+    (body.completions !== undefined && typeof body.completions !== "boolean") ||
+    (body.nudge !== undefined && typeof body.nudge !== "boolean")
   ) {
     return Response.json(
       { error: "replyTo or recipient (one), body, documentIds, idempotencyKey and confirmed: true required" },
@@ -291,6 +295,28 @@ export async function POST(
   }
 
   if (!emailId) return Response.json({ error: EMAIL_COPY.claimSendNotRecorded, sent: true }, { status: 500 });
+
+  // A reminder to a silent insurer: counted (the next one reads "פנייה חוזרת"), and the
+  // follow-up moves a week on, so the claim comes back if this one goes unanswered too.
+  // Best-effort — the mail is out either way.
+  if (body.nudge === true) {
+    const { error: nudgeErr } = await svc.from("claim_events").insert({
+      claim_id: id,
+      type: EV_INSURER_NUDGED,
+      payload_json: { email_id: emailId },
+    });
+    if (nudgeErr) await reportError(WHERE, nudgeErr, { claimId: id, step: "nudge_event" });
+    const followUpKey = followUpKeyFor(claimType);
+    if (followUpKey && AWAITING_INSURER.has(effective)) {
+      const { error: taskErr } = await svc
+        .from("tasks")
+        .update({ due_at: new Date(now.getTime() + NUDGE_AFTER_DAYS * 86_400_000).toISOString() })
+        .eq("claim_id", id)
+        .eq("key", followUpKey)
+        .neq("status", "done");
+      if (taskErr) await reportError(WHERE, taskErr, { claimId: id, step: "nudge_follow_up" });
+    }
+  }
 
   // The completions the insurer asked for went out: back to "sent", through the same
   // write path as PATCH /api/claims/[id]/handling. Never an error — the mail is out.

@@ -21,6 +21,10 @@ type Props = {
   knownDocIds: string[]; // every document id on the claim, replaced ones included
   showCompletions: boolean; // handlingEffective === "docs_requested"
   ccLabel: string | null; // business mailbox, for "עותק ל:"
+  // A reminder to a silent insurer: the text starts written, and the send is marked
+  // as one (the route counts it and moves the follow-up a week on).
+  initialBody?: string;
+  nudge?: boolean;
   onClose: () => void;
 };
 
@@ -55,7 +59,7 @@ export default function ComposeEmail(p: Props) {
     const d = newMode.defaultRecipient;
     return d && newMode.recipients.includes(d) ? d : (newMode.recipients[0] ?? "");
   });
-  const [body, setBody] = useState("");
+  const [body, setBody] = useState(p.initialBody ?? "");
   const [picked, setPicked] = useState<string[]>([]);
   const [completions, setCompletions] = useState(true);
   const [sending, setSending] = useState(false);
@@ -128,6 +132,7 @@ export default function ComposeEmail(p: Props) {
         body,
         documentIds: toSend,
         completions: p.showCompletions && toSend.length > 0 ? completions : undefined,
+        nudge: p.nudge ? true : undefined,
         idempotencyKey,
         confirmed: true,
       }),
@@ -215,7 +220,7 @@ export default function ComposeEmail(p: Props) {
         value={body}
         onChange={(e) => setBody(e.target.value)}
         disabled={sending || !!done}
-        rows={5}
+        rows={p.initialBody ? 10 : 5}
         dir="auto"
         aria-label={C.bodyLabel}
         className="w-full rounded-lg border border-line p-2 text-sm"

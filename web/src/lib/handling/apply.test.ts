@@ -186,6 +186,28 @@ describe("planHandlingUpdate — follow-up task per status", () => {
     });
   });
 
+  test("a third-party claim back with the insurer is followed up weekly, an own-policy one at 14 days", () => {
+    const tp = planHandlingUpdate({
+      ...base({ current: { ...base().current, handling_status: "docs_requested" } }),
+      to: "sent",
+    });
+    const own = planHandlingUpdate({
+      ...base({
+        current: {
+          ...base().current,
+          handling_status: "docs_requested",
+          claim_type: "own_policy",
+          checklist_state: { submitted_to_insurer: true },
+        },
+      }),
+      to: "sent",
+    });
+    if ("error" in tp) throw new Error(tp.error);
+    if ("error" in own) throw new Error(own.error);
+    expect(tp.followUp?.due_at).toBe(new Date(NOW.getTime() + 7 * 86_400_000).toISOString());
+    expect(own.followUp?.due_at).toBe(new Date(NOW.getTime() + 14 * 86_400_000).toISOString());
+  });
+
   test("the key follows the track, so the engine still closes it on payment", () => {
     const current = { ...base().current, claim_type: "own_policy" as const, checklist_state: { submitted_to_insurer: true } };
     const r = planHandlingUpdate({ ...base({ current }), to: "docs_requested", note: "חסר דוח" });

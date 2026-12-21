@@ -16,6 +16,18 @@ export const FOLLOW_UP_AFTER: Partial<Record<HandlingStatus, { title: string; du
   legal: { title: "מעקב מול עורך הדין", dueDays: 30 },
 };
 
+// Third-party claims are chased weekly: an insurer answering a stranger's claim has
+// no reason to hurry, and the garage clerk checks in every week (pilot interview,
+// 2026-12-20). Overrides FOLLOW_UP_AFTER's day count for this track only.
+export const TP_FOLLOW_UP_DAYS: Partial<Record<HandlingStatus, number>> = { sent: 7, appeal: 7 };
+
+/** Days until the follow-up a status calls for, per track. */
+export function followUpDays(status: HandlingStatus, claimType: ClaimType): number | null {
+  const base = FOLLOW_UP_AFTER[status];
+  if (!base) return null;
+  return (claimType === "third_party_report" ? TP_FOLLOW_UP_DAYS[status] : undefined) ?? base.dueDays;
+}
+
 // Statuses where the next move is the insurer's: an undue follow-up then means
 // "waiting", not work. Everywhere else the follow-up is the handler's own task.
 export const AWAITING_INSURER: ReadonlySet<HandlingStatus> = new Set([
