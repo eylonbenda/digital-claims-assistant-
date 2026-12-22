@@ -3,7 +3,7 @@ import { canTransition, requirementFor, sentMilestoneFor } from "./transitions";
 import { effectiveHandling } from "./effective";
 import { isHandlingStatus, type HandlingStatus } from "./types";
 import { REQUIREMENT_ERROR } from "./copy";
-import { FOLLOW_UP_AFTER, followUpKeyFor } from "./followup";
+import { FOLLOW_UP_AFTER, followUpDays, followUpKeyFor } from "./followup";
 import { INSURER_DIRECTORY } from "@/lib/submission/directory";
 
 // Where "send to another insurer" is offered: the claim reached an insurer that
@@ -168,7 +168,7 @@ export function planHandlingUpdate(input: HandlingInput): { error: string } | Ha
     plan.followUp = {
       key: followUpKey,
       title: next.title,
-      due_at: new Date(now.getTime() + next.dueDays * 86_400_000).toISOString(),
+      due_at: new Date(now.getTime() + (followUpDays(to, current.claim_type) ?? next.dueDays) * 86_400_000).toISOString(),
     };
   }
   return plan;

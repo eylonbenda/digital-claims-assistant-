@@ -58,6 +58,13 @@ type Props = {
   // the claim already holds — spec 2026-12-02-insurer-email-analysis.
   proposals?: Record<string, EmailProposal>;
   evidenceOnClaim?: EvidenceOnClaim;
+  // A reminder due to an insurer that has gone quiet (lib/handling/nudge.ts): into the
+  // insurer's own thread when it has written, else a new email under the claim's subject.
+  nudge?: {
+    headline: string;
+    body: string;
+    replyTo: { emailId: string; to: string; subject: string } | null;
+  } | null;
 };
 
 // The claim's correspondence as a conversation, oldest first: what we sent on one
@@ -317,6 +324,22 @@ export default function ClaimTimeline(p: Props) {
           <span className="mr-2 text-sm font-medium text-amber-700">· {C.pendingCount(pendingCount)}</span>
         )}
       </h2>
+      {canAct && p.nudge && (
+        <div className="mb-3 space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3">
+          <p className="text-sm font-medium text-amber-800">{p.nudge.headline}</p>
+          <ComposeLauncher
+            {...compose}
+            label={C.nudgeInsurer}
+            initialBody={p.nudge.body}
+            nudge
+            mode={
+              p.nudge.replyTo
+                ? { replyTo: p.nudge.replyTo }
+                : { new: { recipients: p.recipients, defaultRecipient: p.defaultRecipient } }
+            }
+          />
+        </div>
+      )}
       {p.handlingEffective && p.recipients.length > 0 && (
         <div className="mb-3">
           <ComposeLauncher

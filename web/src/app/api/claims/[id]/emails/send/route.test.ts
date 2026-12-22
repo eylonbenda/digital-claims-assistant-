@@ -27,7 +27,7 @@ const reportError = vi.fn();
 function builder(table: string, read: Read) {
   const filters: Filter[] = [];
   const q: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "in", "is", "gte", "order", "limit"]) {
+  for (const m of ["select", "eq", "neq", "in", "is", "gte", "order", "limit"]) {
     q[m] = (...args: unknown[]) => (filters.push([m, ...args]), q);
   }
   q.maybeSingle = async () => read(table, filters);
@@ -107,7 +107,7 @@ vi.mock("@/lib/supabase/service", () => ({
         return q;
       };
       // Record the filters on the call too.
-      for (const m of ["eq", "is"]) {
+      for (const m of ["eq", "neq", "is"]) {
         const inner = q[m] as (...a: unknown[]) => unknown;
         q[m] = (...args: unknown[]) => (call.filters.push([m, ...args]), inner(...args));
       }
@@ -337,6 +337,37 @@ describe("POST /api/claims/[id]/emails/send", () => {
     const res = await post({ ...REPLY, completions: true });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, emailId: "out1", completions: "skipped" });
+  });
+
+  it("records a reminder and moves the open follow-up a week on", async () => {
+    const before = Date.now();
+    const res = await post({ ...REPLY, documentIds: [], nudge: true });
+    expect(res.status).toBe(200);
+    const ev = of("claim_events", "insert").find((c) => (c.payload as { type: string }).type === "insurer_nudged");
+    expect(ev?.payload).toEqual({ claim_id: "c1", type: "insurer_nudged", payload_json: { email_id: "out1" } });
+    const task = of("tasks", "update")[0];
+    expect(task.filters).toEqual([["eq", "claim_id", "c1"], ["eq", "key", "follow_up_tp_insurer"], ["neq", "status", "done"]]);
+    const due = Date.parse((task.payload as { due_at: string }).due_at);
+    expect(due - before).toBeGreaterThanOrEqual(7 * 86_400_000 - 1000);
+    expect(due - before).toBeLessThan(7 * 86_400_000 + 60_000);
+  });
+
+  it("leaves the follow-up alone where the next move is not the insurer's", async () => {
+    claim = { ...claim!, handling_status: "docs_requested" };
+    expect((await post({ ...REPLY, documentIds: [], nudge: true })).status).toBe(200);
+    expect(of("claim_events", "insert").some((c) => (c.payload as { type: string }).type === "insurer_nudged")).toBe(true);
+    expect(of("tasks")).toHaveLength(0);
+  });
+
+  it("an ordinary email is no reminder", async () => {
+    expect((await post()).status).toBe(200);
+    expect(of("claim_events", "insert").some((c) => (c.payload as { type: string }).type === "insurer_nudged")).toBe(false);
+    expect(of("tasks")).toHaveLength(0);
+  });
+
+  it("refuses a nudge flag that is not a boolean", async () => {
+    expect((await post({ ...REPLY, nudge: "yes" })).status).toBe(400);
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 
   it("answers 409 for an idempotency key already sent on this claim, without a second send", async () => {

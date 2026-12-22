@@ -90,6 +90,7 @@ export const EMAIL_COPY = {
   // Reply / new email from the claim timeline (spec 2026-11-30-reply-from-claim).
   reply: "השב",
   newEmail: "מייל חדש למבטחת",
+  nudgeInsurer: "לשלוח תזכורת למבטחת",
   replyToLabel: "השבה ל",
   bodyLabel: "תוכן ההודעה",
   filesFromClaim: "קבצים מהתיק:",
