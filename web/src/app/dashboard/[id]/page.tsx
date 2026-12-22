@@ -43,6 +43,7 @@ import TasksPanel, { type TaskView } from "./TasksPanel";
 import { deriveCockpit, type TabKey } from "@/lib/cockpit/derive";
 import { effectiveHandling } from "@/lib/handling/effective";
 import { deleteBlocker } from "@/lib/claims/delete";
+import { isImportedClaim } from "@/lib/claims/existing";
 import { loadQueue } from "@/lib/outbound/load";
 import { isRepairPriced, FORM_KIND } from "@/lib/forms/kinds";
 import { buildSubmission, type SubmissionSource } from "@/lib/submission/build";
@@ -648,6 +649,7 @@ export default async function ClaimDetailPage({
   // As a directory key (at_fault_insurer may hold the client's free text).
   const currentInsurer = matchInsurer(sentToKey);
 
+  const imported = isImportedClaim(claim.summary_json);
   // "מחיקת תיק" is offered only while nothing went out; the route re-checks.
   const canDelete =
     deleteBlocker({
@@ -655,9 +657,12 @@ export default async function ClaimDetailPage({
       checklistState,
       claimType: claim.claim_type,
       hasOutboundEmail: claimEmails.some((e) => e.direction === "outbound"),
+      imported,
     }) === null;
 
-  const chaseLabels = chaseableLabels(blockingMissing);
+  // A claim added after it was sent: the client gave everything long ago and was never
+  // asked through the app — chasing them for documents would be noise.
+  const chaseLabels = imported ? [] : chaseableLabels(blockingMissing);
   // The one due reminder for this claim (outbound queue); null falls back to the ad-hoc chase.
   const claimOpen = claim.status !== "closed" && claim.status !== "abandoned";
   const queue = agentRow && claimOpen
@@ -672,7 +677,9 @@ export default async function ClaimDetailPage({
       chaseLabels,
       tasks: tasks.map(({ title, status, due_at, key }) => ({ title, status, due_at, key })),
       hasSendTab: !!submissionView,
-      awaitingClient: !claim.submitted_at && docs.length === 0,
+      // Once the claim is with the insurer it waits on the insurer, not the client
+      // (a claim added through "תיק קיים" has no client submission at all).
+      awaitingClient: !claim.submitted_at && docs.length === 0 && !handlingEffective,
       claimClosed: claim.status === "closed",
       missingFieldCount: analysis?.missing.length ?? 0,
       hasGeneratedForm: forms.length > 0,

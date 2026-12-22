@@ -6,7 +6,13 @@ type Err = { code?: string; message: string } | null;
 const initial = () => ({
   user: { id: "u1" } as { id: string } | null,
   claim: { id: "c1", handling_status: null, checklist_state: {}, claim_type: "own_policy" } as
-    | { id: string; handling_status: string | null; checklist_state: Record<string, boolean>; claim_type: string }
+    | {
+        id: string;
+        handling_status: string | null;
+        checklist_state: Record<string, boolean>;
+        claim_type: string;
+        summary_json?: unknown;
+      }
     | null,
   outboundEmails: 0,
   emailsError: null as Err,
@@ -116,6 +122,21 @@ describe("DELETE /api/claims/[id]", () => {
     const res = await run();
     expect(res.status).toBe(409);
     expect((await res.json()).error).toContain("סגירה");
+    expect(state.writes).toEqual([]);
+  });
+
+  it("deletes a claim added after it was sent (תיק קיים) while no mail went out from it", async () => {
+    state.claim!.handling_status = "sent";
+    state.claim!.summary_json = { imported: { at: "2026-12-21T10:00:00Z" } };
+    expect((await run()).status).toBe(200);
+    expect(state.writes[0]).toBe("delete claims");
+  });
+
+  it("409 for such a claim once mail went out from it", async () => {
+    state.claim!.handling_status = "sent";
+    state.claim!.summary_json = { imported: { at: "2026-12-21T10:00:00Z" } };
+    state.outboundEmails = 1;
+    expect((await run()).status).toBe(409);
     expect(state.writes).toEqual([]);
   });
 

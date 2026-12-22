@@ -19,9 +19,12 @@ export function deleteBlocker(input: {
   checklistState: Record<string, boolean> | null;
   claimType: ClaimType;
   hasOutboundEmail: boolean;
+  // Added through "תיק קיים" (lib/claims/existing.ts): its "sent" is a record of a send
+  // that happened outside the app, so a claim added by mistake may still be deleted.
+  imported?: boolean;
 }): DeleteBlocker | null {
   // effectiveHandling also catches pilot claims sent by hand before migration 011.
-  if (effectiveHandling(input.handlingStatus, input.checklistState, input.claimType)) return "sent";
+  if (!input.imported && effectiveHandling(input.handlingStatus, input.checklistState, input.claimType)) return "sent";
   if (input.hasOutboundEmail) return "emailed";
   return null;
 }
