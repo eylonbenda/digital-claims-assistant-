@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { nudgeBody, nudgeHeadline, nudgeState, type NudgeEmail } from "./nudge";
+import { insurerLastContact, nudgeBody, nudgeHeadline, nudgeState, type NudgeEmail } from "./nudge";
 
 const NOW = new Date("2026-12-21T10:00:00Z");
 const daysAgo = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString();
@@ -67,6 +67,27 @@ describe("nudgeState", () => {
 
   test("nothing to count from: no reminder", () => {
     expect(nudgeState({ ...base, sentAt: null })).toBeNull();
+  });
+
+  test("a phone call restarts the wait", () => {
+    expect(nudgeState({ ...base, touchedAts: [daysAgo(2)] })).toBeNull();
+    expect(nudgeState({ ...base, touchedAts: [daysAgo(8)] })?.daysSilent).toBe(8);
+  });
+
+  test("a status change is contact, and the fallback when no send was recorded", () => {
+    expect(nudgeState({ ...base, sentAt: daysAgo(40), statusChangedAt: daysAgo(3) })).toBeNull();
+    const s = nudgeState({ ...base, sentAt: null, statusChangedAt: daysAgo(20) });
+    // the text must not claim a send date
+    expect(s).toMatchObject({ daysSilent: 20, sentAt: null, daysSinceSent: null });
+  });
+});
+
+describe("insurerLastContact", () => {
+  test("the latest signal, whatever the status", () => {
+    expect(insurerLastContact({ ...base, status: "rejected", closed: true })).toBe(base.sentAt);
+    expect(insurerLastContact({ ...base, emails: [insurer(daysAgo(4))], touchedAts: [daysAgo(6)] })).toBe(daysAgo(4));
+    expect(insurerLastContact({ ...base, emails: [out(daysAgo(5))], statusChangedAt: daysAgo(1) })).toBe(daysAgo(1));
+    expect(insurerLastContact({ ...base, sentAt: null })).toBeNull();
   });
 });
 

@@ -36,6 +36,36 @@ export const AWAITING_INSURER: ReadonlySet<HandlingStatus> = new Set([
   "appeal",
 ]);
 
+/** AWAITING_INSURER, except a settlement claim whose route_approved is ticked. */
+export function insurerOwesAnswer(
+  status: HandlingStatus | null,
+  claimType: ClaimType,
+  checklistState: Record<string, boolean> | null,
+): boolean {
+  if (!status || !AWAITING_INSURER.has(status)) return false;
+  // Once the route is approved the next moves are the garage's, not the insurer's.
+  return !(claimType === "third_party_settlement" && checklistState?.route_approved);
+}
+
+const STALE_STATUS_MS = 14 * 86_400_000;
+
+/** A follow-up task is due, or 14 days passed with neither a status change nor contact. */
+export function handlingOverdue(i: {
+  tasks: { key: string | null; status: string; due_at: string | null }[];
+  changedAt: string | null;
+  contactAts: string[];
+  now: Date;
+}): boolean {
+  const now = i.now.getTime();
+  const taskDue = i.tasks.some(
+    (t) => t.status !== "done" && t.key?.startsWith("follow_up") && t.due_at && Date.parse(t.due_at) <= now,
+  );
+  if (taskDue) return true;
+  if (!i.changedAt) return false;
+  const last = Math.max(...[i.changedAt, ...i.contactAts].map((at) => Date.parse(at)));
+  return now - last >= STALE_STATUS_MS;
+}
+
 // The engine rule that owns the follow-up per track. The settlement track has no
 // single post-send follow-up (its chain runs approval → garage → repair), so its
 // tasks are left to the engine.

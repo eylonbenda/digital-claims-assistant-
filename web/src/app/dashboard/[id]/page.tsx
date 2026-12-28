@@ -54,7 +54,7 @@ import ClaimTimeline from "./ClaimTimeline";
 import type { TimelineEvent } from "@/lib/email/timeline";
 import { bundledIn } from "@/lib/claims/shared-files";
 import { loadClaimEmails, loadEmailFeature } from "@/lib/email/load";
-import { isAutoEmail, isPendingEmail, noteHeadline } from "@/lib/email/pending";
+import { isPendingEmail, noteHeadline } from "@/lib/email/pending";
 import {
   EV_EMAIL_ANALYZED,
   proposalsForClaim,
@@ -62,9 +62,12 @@ import {
 } from "@/lib/email/proposal";
 import { insurerEmailAiEnabled, runEmailProposal } from "@/lib/email/propose-run";
 import { addressOf } from "@/lib/email/classify";
-import { allowedRecipients, replyRecipient, replySubject } from "@/lib/email/compose-send";
+import { allowedRecipients } from "@/lib/email/compose-send";
 import { sendCutoff } from "@/lib/email/compose-files";
-import { EV_INSURER_NUDGED, nudgeBody, nudgeHeadline, nudgeState } from "@/lib/handling/nudge";
+import { EV_INSURER_NUDGED } from "@/lib/handling/nudge";
+import { buildNudgeDraft } from "@/lib/handling/nudge-draft";
+import { handlingOverdue } from "@/lib/handling/followup";
+import { EV_ASSISTANT_ACTION, touchesFor } from "@/lib/assistant/actions";
 import { insurerAddresses } from "@/lib/email/business-reply";
 import { docLabel } from "@/lib/claims/doc-labels";
 import { activeDocuments, supersededDocuments } from "@/lib/claims/active-documents";
@@ -511,17 +514,17 @@ export default async function ClaimDetailPage({
   const claimEmails = emailFeature ? ((await loadClaimEmails(supabase, claim.id)) ?? []) : [];
   // Status changes interleaved with the mail on the timeline. Best-effort: on a
   // failed read the timeline shows the mail alone.
-  // Read also for a sent claim with no mail on it yet (sent by copy-paste): the
-  // reminder to a silent insurer counts from its submission_confirmed.
-  const { data: timelineEventRows } = claimEmails.length || (emailFeature && handlingEffective)
+  // Read also for a sent claim with no mail on it, email on or not: the insurer
+  // reminder counts from submission_confirmed, and reminders and calls hold off "overdue".
+  const { data: timelineEventRows } = claimEmails.length || handlingEffective
     ? await supabase
         .from("claim_events")
-        .select("type, created_at, payload_json")
+        .select("claim_id, type, created_at, payload_json")
         .eq("claim_id", claim.id)
-        .in("type", ["submission_confirmed", "handling_changed", "insurer_redirected", EV_EMAIL_ANALYZED, EV_INSURER_NUDGED])
+        .in("type", ["submission_confirmed", "handling_changed", "insurer_redirected", EV_EMAIL_ANALYZED, EV_INSURER_NUDGED, EV_ASSISTANT_ACTION])
     : { data: null };
   const timelineEvents = (timelineEventRows ?? []).filter(
-    (e) => e.type !== EV_EMAIL_ANALYZED && e.type !== EV_INSURER_NUDGED,
+    (e) => e.type !== EV_EMAIL_ANALYZED && e.type !== EV_INSURER_NUDGED && e.type !== EV_ASSISTANT_ACTION,
   ) as TimelineEvent[];
   // AI proposals on the emails still waiting for the clerk (spec 2026-12-02). Only
   // showable ones reach the UI; a proposal made from a status the claim has since
@@ -603,42 +606,21 @@ export default async function ClaimDetailPage({
   );
   // A reminder to an insurer that has gone quiet (pilot: the clerk chases weekly).
   // Offered only where the business sends from the app; she reads it, edits it, sends it.
-  const nudge = (() => {
-    if (!emailFeature || !handlingEffective || composeRecipients.length === 0) return null;
-    const state = nudgeState({
-      status: handlingEffective,
-      closed: claim.status === "closed",
-      emails: claimEmails,
-      sentAt: sendCutoff(
-        (timelineEventRows ?? []).filter((e) => e.type === "submission_confirmed").map((e) => String(e.created_at)),
-        null,
-      ),
-      nudgedAts: (timelineEventRows ?? []).filter((e) => e.type === EV_INSURER_NUDGED).map((e) => String(e.created_at)),
-      now: new Date(now),
-    });
-    if (!state) return null;
-    // Into the insurer's own thread when it has written (its handler reads that one),
-    // else a new email under the claim's subject to the address the claim went to.
-    const lastInsurerMail = claimEmails
-      .filter((e) => e.direction === "inbound" && e.kind !== "business" && !isAutoEmail(e))
-      .sort((a, b) => b.received_at.localeCompare(a.received_at))[0];
-    return {
-      headline: nudgeHeadline(state),
-      body: nudgeBody({
+  const nudge = emailFeature
+    ? buildNudgeDraft({
+        claimId: claim.id,
+        claimType: claim.claim_type,
         status: handlingEffective,
-        state,
+        closed: claim.status === "closed",
+        checklistState,
+        statusChangedAt: handlingChangedAt,
+        emails: claimEmails,
+        events: timelineEventRows ?? [],
         insurerClaimNumber: (refRow?.insurer_claim_number as string | null | undefined) ?? null,
         businessName: agentRow?.name ?? null,
-      }),
-      replyTo: lastInsurerMail
-        ? {
-            emailId: lastInsurerMail.id,
-            to: replyRecipient(lastInsurerMail),
-            subject: replySubject(lastInsurerMail.subject ?? "", claim.id),
-          }
-        : null,
-    };
-  })();
+        now: new Date(now),
+      })
+    : null;
   const composeKnownDocIds = [...(rows ?? []).map((d) => d.id as string), ...(replacedRows ?? []).map((d) => d.id as string)];
   // The insurer the claim was sent to: the client's own on own_policy, the at-fault one otherwise.
   const sentToKey =
@@ -668,7 +650,8 @@ export default async function ClaimDetailPage({
   const queue = agentRow && claimOpen
     ? await loadQueue(agentRow.id, origin, null, { claimId: claim.id })
     : null;
-  const pendingSend = queue?.send.find((s) => s.claim_id === claim.id) ?? null;
+  // An imported claim's client was never asked through the app: no reminder to offer.
+  const pendingSend = imported ? null : (queue?.send.find((s) => s.claim_id === claim.id) ?? null);
   const { nextAction, badges } = deriveCockpit(
     {
       classificationNeedsAttention,
@@ -700,15 +683,15 @@ export default async function ClaimDetailPage({
       // goes out, so counting it would make the prepare action unreachable.
       submissionReady:
         !!submissionView && blockingMissing.filter((b) => b.kind !== "milestone").length === 0,
-      handlingOverdue:
-        tasks.some(
-          (t) =>
-            t.status !== "done" &&
-            t.key?.startsWith("follow_up") &&
-            t.due_at &&
-            new Date(t.due_at).getTime() <= now,
-        ) ||
-        (!!handlingChangedAt && now - new Date(handlingChangedAt).getTime() >= 14 * 86_400_000),
+      handlingOverdue: handlingOverdue({
+        tasks,
+        changedAt: handlingChangedAt,
+        contactAts: [
+          ...(timelineEventRows ?? []).filter((e) => e.type === EV_INSURER_NUDGED).map((e) => String(e.created_at)),
+          ...touchesFor((timelineEventRows ?? []).filter((e) => e.type === EV_ASSISTANT_ACTION), claim.id, "insurer"),
+        ],
+        now: new Date(now),
+      }),
     },
     new Date(now),
   );
