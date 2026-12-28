@@ -49,6 +49,7 @@ import { isRepairPriced, FORM_KIND } from "@/lib/forms/kinds";
 import { buildSubmission, type SubmissionSource } from "@/lib/submission/build";
 import { otherDocuments } from "@/lib/submission/compose";
 import { matchInsurer } from "@/lib/submission/match";
+import { isReadyToSend } from "@/lib/submission/ready";
 import SubmissionPanel, { type SubmissionView } from "./SubmissionPanel";
 import ClaimTimeline from "./ClaimTimeline";
 import type { TimelineEvent } from "@/lib/email/timeline";
@@ -671,11 +672,7 @@ export default async function ClaimDetailPage({
         (summaryJson as { handling?: { docs_request?: { note?: string } } } | null)?.handling
           ?.docs_request?.note ?? null,
       ),
-      // Milestones are excluded: on the settlement track route_approved is a
-      // blocking milestone that can only be ticked AFTER the approval request
-      // goes out, so counting it would make the prepare action unreachable.
-      submissionReady:
-        !!submissionView && blockingMissing.filter((b) => b.kind !== "milestone").length === 0,
+      submissionReady: isReadyToSend({ claimType: claim.claim_type, handlingEffective, checklist: checklistItems }),
       handlingOverdue: handlingOverdue({
         tasks,
         changedAt: handlingChangedAt,

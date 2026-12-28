@@ -19,7 +19,7 @@ export const EV_INSURER_NUDGED = "insurer_nudged";
 const DAY_MS = 86_400_000;
 
 // dd/mm/yyyy of a timestamp, on the Israeli calendar (a late-evening send is that day, not UTC's).
-function ilDay(at: string): string {
+export function ilDay(at: string): string {
   const parts = new Intl.DateTimeFormat("en-GB", {
     day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Jerusalem",
   }).formatToParts(new Date(at));
