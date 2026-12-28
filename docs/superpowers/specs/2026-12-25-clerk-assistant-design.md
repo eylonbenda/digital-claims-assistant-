@@ -1,6 +1,6 @@
 # Clerk assistant on the claims list: design
 
-**Date:** 2026-12-25 · **Status:** draft, awaiting the user's approval · **Area:** `web/src/app/dashboard/`
+**Date:** 2026-12-25 · **Status:** approved 2026-12-28 · **Plan:** `docs/superpowers/plans/2026-12-28-clerk-assistant.md` · **Area:** `web/src/app/dashboard/`
 **Mock-up:** <https://claude.ai/artifact/HrAH8TvNxu3zZ3DzqnEmKW> (private; the simplified version, chosen by the user over two earlier ones)
 **Builds on:** `2026-08-09-outbound-queue-design.md`, `2026-10-31-unified-claims-list-design.md`, `2026-11-30-reply-from-claim-design.md`, and the insurer reminder (PR #198, `lib/handling/nudge.ts`).
 
