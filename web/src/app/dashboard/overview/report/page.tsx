@@ -6,6 +6,7 @@ import { effectiveHandling } from "@/lib/handling/effective";
 import { HANDLING_LABEL } from "@/lib/handling/copy";
 import { isHandlingStatus } from "@/lib/handling/types";
 import { MILESTONE_EVENT } from "@/lib/claims/milestone-dates";
+import { readAll } from "@/lib/supabase/read-all";
 import type { Stat } from "@/lib/overview/compute";
 import { monthLabel, monthOf, parseMonth, shiftMonth } from "@/lib/overview/month";
 import {
@@ -19,24 +20,13 @@ import { Card } from "../parts";
 import { OverviewTabs } from "../OverviewTabs";
 
 const DAY_MS = 86_400_000;
-// PostgREST returns at most this many rows per request; event reads page through.
-const PAGE = 1000;
 
-async function readAll<T>(
-  page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
-  what: string,
-): Promise<T[]> {
-  const out: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await page(from, from + PAGE - 1);
-    if (error) {
-      console.error(`overview/report: ${what} read failed (${error.message})`);
-      return out;
-    }
-    out.push(...(data ?? []));
-    if (!data || data.length < PAGE) return out;
-  }
-}
+// A failed event read logs and leaves the report to render without those events.
+const logged = <T,>(rows: Promise<T[]>, what: string): Promise<T[]> =>
+  rows.catch((err: Error) => {
+    console.error(`overview/report: ${what} read failed (${err.message})`);
+    return [];
+  });
 
 // The garage owner's monthly report, version 1: what came in, how long each step
 // takes and what is stuck — counts and days only, no money (spec "דוח חודשי לבעלים
@@ -77,26 +67,30 @@ export default async function MonthlyReportPage({
   }
   const pending = new Set((pendingRows ?? []).map((r) => r.id as string));
 
-  const events = await readAll<ReportEvent>(
-    (from, to) =>
+  const events = await logged(
+    readAll<ReportEvent>((from, to) =>
       supabase
         .from("claim_events")
         .select("claim_id, type, payload_json, created_at")
         .in("type", [MILESTONE_EVENT, "submission_confirmed", "handling_changed"])
         .order("created_at", { ascending: true })
+        .order("id") // ties would let pages overlap
         .range(from, to),
+    ),
     "milestone events",
   );
 
   const activitySince = new Date(now.getTime() - ACTIVITY_WINDOW_DAYS * DAY_MS).toISOString();
-  const activity = await readAll<ActivityEvent>(
-    (from, to) =>
+  const activity = await logged(
+    readAll<ActivityEvent>((from, to) =>
       supabase
         .from("claim_events")
         .select("claim_id, created_at")
         .gte("created_at", activitySince)
         .order("created_at", { ascending: true })
+        .order("id")
         .range(from, to),
+    ),
     "activity",
   );
 

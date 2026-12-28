@@ -30,14 +30,19 @@ export type SendItem = {
 export type DoItem = {
   claim_id: string; client_name: string | null; title: string;
   due_at: string | null; overdue_days: number; escalation: boolean;
+  task_id: string; task_key: string | null;
 };
-export type OutboundQueue = { send: SendItem[]; doToday: DoItem[] };
+// A due client rule that proposes nothing only because it is too soon.
+export type QueueWait = { claim_id: string; since: string; returns_at: string };
+export type OutboundQueue = { send: SendItem[]; doToday: DoItem[]; waiting: QueueWait[] };
 
 export function buildQueue(input: {
   claims: QueueClaim[]; tasks: QueueTaskRow[]; events: OutboundEventRow[];
   origin: string; now: Date;
+  // Moments the client was dealt with outside the queue (a phone call).
+  touches?: { claim_id: string; at: string }[];
 }): OutboundQueue {
-  const { claims, tasks, events, origin, now } = input;
+  const { claims, tasks, events, origin, now, touches = [] } = input;
   const claimById = new Map(claims.map((c) => [c.claim_id, c]));
 
   const overdueDays = (due: string) =>
@@ -68,6 +73,7 @@ export function buildQueue(input: {
 
   const send: SendItem[] = [];
   const doToday: DoItem[] = [];
+  const waiting: QueueWait[] = [];
 
   for (const t of due) {
     const c = claimById.get(t.claim_id)!;
@@ -77,6 +83,7 @@ export function buildQueue(input: {
       doToday.push({
         claim_id: c.claim_id, client_name: c.client_name, title: t.title,
         due_at: t.due_at, overdue_days: overdueDays(t.due_at!), escalation: false,
+        task_id: t.id, task_key: t.key,
       });
       continue;
     }
@@ -91,11 +98,28 @@ export function buildQueue(input: {
       doToday.push({
         claim_id: c.claim_id, client_name: c.client_name, title: t.title,
         due_at: t.due_at, overdue_days: overdueDays(t.due_at!), escalation: false,
+        task_id: t.id, task_key: t.key,
       });
       continue;
     }
 
     const pair = evByPair.get(`${c.claim_id} ${t.key}`) ?? [];
+
+    // Cooldown: the latest touch of ANY kind suppresses — a skip means
+    // "not for the cooldown", same code path as a send (spec §5). A client touch
+    // counts for every rule on the claim. It comes before the give-up check, so
+    // the last reminder gets its wait before anyone is asked to phone.
+    const lastTouch = latest([
+      ...(pair[0] ? [pair[0].created_at] : []),
+      ...touches.filter((x) => x.claim_id === c.claim_id).map((x) => x.at),
+    ]);
+    if (lastTouch) {
+      const returnsAt = Date.parse(lastTouch) + rule.cooldownDays * DAY_MS;
+      if (now.getTime() < returnsAt) {
+        waiting.push({ claim_id: c.claim_id, since: lastTouch, returns_at: new Date(returnsAt).toISOString() });
+        continue;
+      }
+    }
 
     // Give-up: N sends with no document arriving since → phone-call escalation.
     const sentSinceUpload = pair.filter(
@@ -109,14 +133,8 @@ export function buildQueue(input: {
         // same claim (e.g. chase_missing_docs + get_tp_insurer) are indistinguishable.
         title: `הלקוח לא מגיב על „${t.title}" (${sentSinceUpload} תזכורות) — ליצור קשר טלפוני`,
         due_at: t.due_at, overdue_days: overdueDays(t.due_at!), escalation: true,
+        task_id: t.id, task_key: t.key,
       });
-      continue;
-    }
-
-    // Cooldown: the latest touch of ANY kind suppresses — a skip means
-    // "not for the cooldown", same code path as a send (spec §5).
-    const last = pair[0];
-    if (last && now.getTime() - new Date(last.created_at).getTime() < rule.cooldownDays * DAY_MS) {
       continue;
     }
 
@@ -138,12 +156,19 @@ export function buildQueue(input: {
   // UTC calendar day — same deliberate convention as briefDate() in brief.ts,
   // so "today" means the same thing across the brief and the queue.
   const today = now.toISOString().slice(0, 10);
-  const usedToday = new Set(
-    events.filter((e) => e.created_at.slice(0, 10) === today).map((e) => e.claim_id),
-  );
+  const usedToday = new Map<string, string[]>(); // claim → today's event times
+  for (const e of events) {
+    if (e.created_at.slice(0, 10) !== today) continue;
+    usedToday.set(e.claim_id, [...(usedToday.get(e.claim_id) ?? []), e.created_at]);
+  }
+  const tomorrow = new Date(Date.parse(today) + DAY_MS).toISOString();
   const bestPerClaim = new Map<string, SendItem>();
   for (const item of send) {
-    if (usedToday.has(item.claim_id)) continue;
+    const used = usedToday.get(item.claim_id);
+    if (used) {
+      waiting.push({ claim_id: item.claim_id, since: latest(used)!, returns_at: tomorrow });
+      continue;
+    }
     const cur = bestPerClaim.get(item.claim_id);
     if (
       !cur ||
@@ -166,5 +191,8 @@ export function buildQueue(input: {
   );
   doToday.sort((a, b) => b.overdue_days - a.overdue_days);
 
-  return { send: capped, doToday };
+  return { send: capped, doToday, waiting };
 }
+
+const latest = (times: string[]): string | undefined =>
+  times.reduce<string | undefined>((a, b) => (a && Date.parse(a) >= Date.parse(b) ? a : b), undefined);

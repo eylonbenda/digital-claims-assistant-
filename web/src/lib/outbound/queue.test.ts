@@ -29,8 +29,10 @@ function task(over: Partial<QueueTaskRow> = {}): QueueTaskRow {
 function ev(over: Partial<OutboundEventRow> = {}): OutboundEventRow {
   return { claim_id: "c1", task_key: "chase_missing_docs", kind: "sent", created_at: daysAgo(1), ...over };
 }
-const build = (claims: QueueClaim[], tasks: QueueTaskRow[], events: OutboundEventRow[] = []) =>
-  buildQueue({ claims, tasks, events, origin: "https://app.test", now: NOW });
+const build = (
+  claims: QueueClaim[], tasks: QueueTaskRow[], events: OutboundEventRow[] = [],
+  touches: { claim_id: string; at: string }[] = [],
+) => buildQueue({ claims, tasks, events, touches, origin: "https://app.test", now: NOW });
 
 describe("buildQueue — lanes and eligibility", () => {
   it("puts a due send-rule task in the send lane with rendered body and wa href", () => {
@@ -198,6 +200,47 @@ describe("buildQueue — give-up escalation", () => {
     const skips = threeSends.map((e) => ({ ...e, kind: "skipped" as const }));
     const q = build([claim()], [task()], skips);
     expect(q.send).toHaveLength(1); // last skip 4d ago, outside cooldown
+  });
+});
+
+describe("buildQueue — the wait comes before the phone call", () => {
+  const three = [ev({ created_at: daysAgo(9) }), ev({ created_at: daysAgo(6) }), ev({ created_at: daysAgo(1) })];
+  it("asks for no call right after the third reminder", () => {
+    const q = build([claim()], [task()], three);
+    expect(q.doToday).toEqual([]);
+    expect(q.waiting).toEqual([{ claim_id: "c1", since: daysAgo(1), returns_at: daysAgo(-2) }]);
+  });
+  it("asks for the call once the wait has passed", () => {
+    const old = three.map((e, i) => ({ ...e, created_at: daysAgo(12 - 3 * i) })); // last one 6 days ago
+    expect(build([claim()], [task()], old).doToday).toEqual([
+      expect.objectContaining({ escalation: true, task_key: "chase_missing_docs", task_id: "t1" }),
+    ]);
+  });
+  it("a phone call restarts every client rule on the claim, and is not counted as a reminder", () => {
+    const old = three.map((e, i) => ({ ...e, created_at: daysAgo(12 - 3 * i) }));
+    const tasks = [task(), task({ id: "t2", key: "get_tp_insurer" })];
+    const q = build([claim()], tasks, old, [{ claim_id: "c1", at: daysAgo(1) }]);
+    expect(q.send).toEqual([]);
+    expect(q.doToday).toEqual([]);
+    const later = build([claim()], [task()], old, [{ claim_id: "c1", at: daysAgo(4) }]);
+    expect(later.doToday[0].title).toContain("3 תזכורות");
+  });
+  it("a claim that used today's slot on another rule is waiting, not lost", () => {
+    const q = build([claim()], [task({ key: "get_tp_insurer" })], [ev({ created_at: NOW.toISOString() })]);
+    expect(q.send).toEqual([]);
+    expect(q.waiting).toEqual([{ claim_id: "c1", since: NOW.toISOString(), returns_at: "2026-08-11T00:00:00.000Z" }]);
+  });
+  it("carries the task on do-today rows that are not escalations", () => {
+    const q = build(
+      [claim({ missing_doc_labels: [] })],
+      [
+        task({ id: "a", key: "open_claim_with_insurer", due_at: daysAgo(2) }),
+        task({ id: "b", key: "collect_private_report_docs" }),
+      ],
+    );
+    expect(q.doToday.map((d) => [d.task_id, d.task_key])).toEqual([
+      ["a", "open_claim_with_insurer"], ["b", "collect_private_report_docs"],
+    ]);
   });
 });
 
