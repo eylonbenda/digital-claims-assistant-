@@ -181,7 +181,7 @@ describe("buildQueue — the wait comes before the phone call", () => {
 
 ```ts
 // followup.ts
-/** AWAITING_INSURER, except a settlement claim whose route_approved is ticked. */
+/** AWAITING_INSURER, except a settlement claim in status "sent" whose route_approved is ticked. */
 export function insurerOwesAnswer(status: HandlingStatus | null, claimType: ClaimType, checklistState: Record<string, boolean> | null): boolean;
 export function handlingOverdue(i: { tasks: { key: string | null; status: string; due_at: string | null }[]; changedAt: string | null; contactAts: string[]; now: Date }): boolean;
 
@@ -233,7 +233,7 @@ test("14 days in a status is not overdue after a recent reminder or call", () =>
 });
 ```
 
-`nudge-draft.test.ts`: replies into the insurer's newest non-auto email (`replyTo.emailId` set, `recipient` null); with no insurer mail, `recipient` is the last non-failed outbound `to`, else the newest `submission_confirmed` recipient; null when no address exists; null for a settlement claim with `route_approved`; null when an insurer `handled` action is 2 days old.
+`nudge-draft.test.ts`: replies into the insurer's newest non-auto email (`replyTo.emailId` set, `recipient` null); with no insurer mail, `recipient` is the last non-failed outbound `to`, else the newest `submission_confirmed` recipient; null when no address exists; null for a settlement claim in `sent` with `route_approved`; null when an insurer `handled` action is 2 days old.
 
 - [ ] **Step 2:** `npx vitest run src/lib/handling` → FAIL
 - [ ] **Step 3:** Implement. `lastContact` becomes the latest of the existing signals, `touchedAts` and `statusChangedAt`; `sentAt` and `nudgesSoFar` are computed as today.

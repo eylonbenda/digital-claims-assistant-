@@ -93,7 +93,7 @@ A pure module, `web/src/lib/assistant/worklist.ts`: facts about one claim and `n
 | 3 | `rejected` | handling status `rejected` | להחליט על המשך → claim |
 | 4 | `ready_to_send` | everything blocking is done, track known, not sent (same test as `submissionReady` on the claim page) | לבדוק ולשלוח → send tab |
 | 5 | `classify` | client submitted, track still `unknown` | לאשר מסלול → claim |
-| 6 | `insurer_silent` | `nudgeState` returns a state: 7 days with no word either way. Not on a settlement claim once `route_approved` is ticked: the insurer already answered | לשלוח תזכורת → drawer |
+| 6 | `insurer_silent` | `nudgeState` returns a state: 7 days with no word either way. Not on a settlement claim in status `sent` once `route_approved` is ticked: the insurer already answered that request. Once the claim is approved-awaiting-payment or in appeal, the insurer owes an answer again | לשלוח תזכורת → drawer |
 | 7 | `client_call` | 3 reminders with nothing back (`MAX_SENDS_BEFORE_CALL`) and the rule's wait has passed since the last one | להתקשר ללקוח → drawer with the phone number, no text |
 | 8 | `client_silent` | the outbound queue proposes a client message | לכתוב ללקוח → drawer |
 | 9 | `appraiser_silent` | an active appraiser link, no active `appraiser_report`, 4 days since the link was created or last touched | לכתוב לשמאי → drawer |
@@ -110,7 +110,7 @@ A pure module, `web/src/lib/assistant/worklist.ts`: facts about one claim and `n
 
 - In effect own-policy claims come back after 7 days here, not 14.
 - **A status change counts as contact.** If she records an approval by phone, the insurer's wait starts from `handling_status_changed_at`, not from a send 40 days ago. The same date is the fallback for old claims with no recorded send. If there is no date at all, the follow-up task is not covered and makes the row.
-- **After `route_approved` on a settlement claim**, its garage and repair tasks drive the rows (rule 10).
+- **After `route_approved` on a settlement claim still in `sent`**, its garage and repair tasks drive the rows (rule 10).
 - **Client timing is unchanged:** each rule in `outbound/rules.ts` keeps its own wait (2 to 4 days).
 - **Manual tasks are new to "needs you".** She wrote them for herself, so a due one belongs here.
 - **Claims added after they were sent** (`isImportedClaim`) never produce rows 7 and 8, and their client tasks do not fall to rule 10 either. The claim page only half does this today (`pendingSend` is not filtered); see Data.
