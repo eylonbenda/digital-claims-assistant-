@@ -46,6 +46,26 @@ describe("loadQueue", () => {
     expect(await load()).toBeNull();
   });
 
+  const imported = () => {
+    rows.claims = [{ ...(rows.claims[0] as object), summary_json: { imported: true } }];
+  };
+
+  it("an imported claim gets no client reminder, in any list", async () => {
+    imported();
+    expect(await load()).toEqual({ send: [], doToday: [], waiting: [] });
+  });
+
+  it("an imported claim keeps its other tasks", async () => {
+    imported();
+    rows.tasks = [...rows.tasks, {
+      id: "t2", claim_id: "c1", key: "follow_up_tp_insurer", title: "מעקב",
+      due_at: daysAgo(1), status: "todo", source: "template",
+    }];
+    const q = await load();
+    expect(q?.send).toEqual([]);
+    expect(q?.doToday.map((i) => i.task_id)).toEqual(["t2"]);
+  });
+
   it("a recorded phone call holds the reminder back", async () => {
     const at = daysAgo(1);
     rows.claim_events = [{ claim_id: "c1", created_at: at, payload_json: { party: "client", how: "handled" } }];

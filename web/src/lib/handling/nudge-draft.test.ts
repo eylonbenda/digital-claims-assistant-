@@ -96,6 +96,18 @@ describe("buildNudgeDraft", () => {
     expect(buildNudgeDraft({ ...settlement, checklistState: { route_approved: true } })).toBeNull();
   });
 
+  test("an approved settlement still unpaid gets its reminder", () => {
+    const draft = buildNudgeDraft({
+      ...base,
+      claimType: "third_party_settlement",
+      status: "approved_awaiting_payment",
+      checklistState: { route_approved: true },
+      events: [confirmed(daysAgo(40), "sent@insurer.example")],
+    });
+    expect(draft).toMatchObject({ recipient: "sent@insurer.example" });
+    expect(draft?.body).toContain("טרם התקבל התשלום");
+  });
+
   test("a handled insurer call two days ago restarts the wait", () => {
     const call = (claim_id: string) =>
       event("assistant_action", daysAgo(2), { kind: "insurer_silent", party: "insurer", how: "handled" }, claim_id);

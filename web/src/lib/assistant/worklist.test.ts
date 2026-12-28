@@ -173,6 +173,12 @@ describe("workItem: waits", () => {
     expect(item({ ...settled })).toEqual({ state: "waiting", party: "us", since: d(3), returnsAt: d(-11) });
   });
 
+  it("an approved but unpaid settlement still chases the insurer", () =>
+    expect(item({
+      claimType: "third_party_settlement", handling: "approved_awaiting_payment",
+      checklistState: { route_approved: true }, insurerNudge: NUDGE_10, insurerLastContact: d(10), activityAt: d(20),
+    })).toMatchObject({ kind: "insurer_silent", party: "insurer", since: d(10) }));
+
   it("the appraiser's wait covers chase_appraiser", () =>
     expect(item({ appraiser: { linkAt: d(9) }, appraiserTouches: [d(1)], tasks: [task("chase_appraiser", d(2))] })).toEqual({
       state: "waiting", party: "appraiser", since: d(1), returnsAt: d(-3),

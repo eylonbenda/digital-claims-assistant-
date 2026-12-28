@@ -36,15 +36,16 @@ export const AWAITING_INSURER: ReadonlySet<HandlingStatus> = new Set([
   "appeal",
 ]);
 
-/** AWAITING_INSURER, except a settlement claim whose route_approved is ticked. */
+/** AWAITING_INSURER, except a settlement's approval request once route_approved is ticked. */
 export function insurerOwesAnswer(
   status: HandlingStatus | null,
   claimType: ClaimType,
   checklistState: Record<string, boolean> | null,
 ): boolean {
   if (!status || !AWAITING_INSURER.has(status)) return false;
-  // Once the route is approved the next moves are the garage's, not the insurer's.
-  return !(claimType === "third_party_settlement" && checklistState?.route_approved);
+  // "sent" is the approval request: once the route is approved the next moves are the
+  // garage's. A later payment or appeal is the insurer's to answer again.
+  return !(status === "sent" && claimType === "third_party_settlement" && checklistState?.route_approved);
 }
 
 const STALE_STATUS_MS = 14 * 86_400_000;

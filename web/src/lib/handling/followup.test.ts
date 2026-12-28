@@ -12,6 +12,14 @@ describe("insurerOwesAnswer", () => {
     expect(insurerOwesAnswer("rejected", "own_policy", {})).toBe(false);
     expect(insurerOwesAnswer(null, "own_policy", null)).toBe(false);
   });
+
+  test("route approval settles only the approval request, not payment or appeal", () => {
+    const owed = (status: "sent" | "approved_awaiting_payment" | "appeal") =>
+      insurerOwesAnswer(status, "third_party_settlement", { route_approved: true });
+    expect(owed("sent")).toBe(false);
+    expect(owed("approved_awaiting_payment")).toBe(true);
+    expect(owed("appeal")).toBe(true);
+  });
 });
 
 describe("handlingOverdue", () => {

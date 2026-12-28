@@ -1,5 +1,6 @@
 import { createServiceClient } from "@/lib/supabase/service";
 import { claimFlags, computeChecklist, chaseItemLabels, missingLateDocItems, satisfiedDocTypes } from "@/lib/claims/checklist";
+import { isImportedClaim } from "@/lib/claims/existing";
 import { formFacts, isRepairPriced } from "@/lib/forms/kinds";
 import { effectiveClaimData, type ClaimSummaryJson } from "@/lib/formfill/effective";
 import type { Brief } from "@/lib/brief/brief";
@@ -10,6 +11,7 @@ import {
   type QueueClaim,
   type QueueTaskRow,
 } from "./queue";
+import { SEND_RULES } from "./rules";
 import { activeDocuments } from "@/lib/claims/active-documents";
 import { readAll } from "@/lib/supabase/read-all";
 import { EV_ASSISTANT_ACTION, touchesFor, type ActionEvent } from "@/lib/assistant/actions";
@@ -146,9 +148,12 @@ export async function loadQueue(
       };
     });
 
+    // A claim added after it was sent: its client was never asked through the app.
+    const imported = new Set(claims.filter((c) => isImportedClaim(c.summary_json)).map((c) => c.id));
+
     return buildQueue({
       claims: queueClaims,
-      tasks,
+      tasks: tasks.filter((t) => !(imported.has(t.claim_id) && t.key && Object.hasOwn(SEND_RULES, t.key))),
       events,
       touches: ids.flatMap((id) => touchesFor(actions, id, "client").map((at) => ({ claim_id: id, at }))),
       origin,
