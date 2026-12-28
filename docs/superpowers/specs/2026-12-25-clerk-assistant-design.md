@@ -106,7 +106,7 @@ A pure module, `web/src/lib/assistant/worklist.ts`: facts about one claim and `n
 |---|---|
 | insurer (rule 6) | `follow_up_insurer`, `follow_up_tp_insurer`, `follow_up_approval`, while the status is in `AWAITING_INSURER` and rule 6 has a date to count from |
 | client (7, 8) | every key in `SEND_RULES` |
-| appraiser (9) | `chase_appraiser`, while there is an active link |
+| appraiser (9) | `chase_appraiser`, and on the third-party report track `collect_private_report_docs` when nothing in it can be asked of the client, while the 4 days are running |
 
 - In effect own-policy claims come back after 7 days here, not 14.
 - **A status change counts as contact.** If she records an approval by phone, the insurer's wait starts from `handling_status_changed_at`, not from a send 40 days ago. The same date is the fallback for old claims with no recorded send. If there is no date at all, the follow-up task is not covered and makes the row.
