@@ -49,22 +49,25 @@ import { isRepairPriced, FORM_KIND } from "@/lib/forms/kinds";
 import { buildSubmission, type SubmissionSource } from "@/lib/submission/build";
 import { otherDocuments } from "@/lib/submission/compose";
 import { matchInsurer } from "@/lib/submission/match";
+import { isReadyToSend } from "@/lib/submission/ready";
 import SubmissionPanel, { type SubmissionView } from "./SubmissionPanel";
 import ClaimTimeline from "./ClaimTimeline";
 import type { TimelineEvent } from "@/lib/email/timeline";
 import { bundledIn } from "@/lib/claims/shared-files";
 import { loadClaimEmails, loadEmailFeature } from "@/lib/email/load";
-import { isAutoEmail, isPendingEmail, noteHeadline } from "@/lib/email/pending";
+import { isPendingEmail, noteHeadline } from "@/lib/email/pending";
 import {
   EV_EMAIL_ANALYZED,
   proposalsForClaim,
   type ProposalEvent,
 } from "@/lib/email/proposal";
 import { insurerEmailAiEnabled, runEmailProposal } from "@/lib/email/propose-run";
-import { addressOf } from "@/lib/email/classify";
-import { allowedRecipients, replyRecipient, replySubject } from "@/lib/email/compose-send";
+import { claimRecipients } from "@/lib/email/claim-recipients";
 import { sendCutoff } from "@/lib/email/compose-files";
-import { EV_INSURER_NUDGED, nudgeBody, nudgeHeadline, nudgeState } from "@/lib/handling/nudge";
+import { EV_INSURER_NUDGED } from "@/lib/handling/nudge";
+import { buildNudgeDraft } from "@/lib/handling/nudge-draft";
+import { handlingOverdue } from "@/lib/handling/followup";
+import { EV_ASSISTANT_ACTION, touchesFor } from "@/lib/assistant/actions";
 import { insurerAddresses } from "@/lib/email/business-reply";
 import { docLabel } from "@/lib/claims/doc-labels";
 import { activeDocuments, supersededDocuments } from "@/lib/claims/active-documents";
@@ -508,20 +511,26 @@ export default async function ClaimDetailPage({
   // Email: whether this business sends from the app, and what was sent and received
   // on this claim. Both are null/empty when the feature is off or migration 013 is missing.
   const emailFeature = await loadEmailFeature(supabase, user.id);
-  const claimEmails = emailFeature ? ((await loadClaimEmails(supabase, claim.id)) ?? []) : [];
+  const loadedEmails = emailFeature ? await loadClaimEmails(supabase, claim.id) : [];
+  const claimEmails = loadedEmails ?? [];
   // Status changes interleaved with the mail on the timeline. Best-effort: on a
   // failed read the timeline shows the mail alone.
-  // Read also for a sent claim with no mail on it yet (sent by copy-paste): the
-  // reminder to a silent insurer counts from its submission_confirmed.
-  const { data: timelineEventRows } = claimEmails.length || (emailFeature && handlingEffective)
+  // Read also for a sent claim with no mail on it, email on or not: the insurer
+  // reminder counts from submission_confirmed, and reminders and calls hold off "overdue".
+  const { data: timelineEventRows, error: timelineEventsErr } = claimEmails.length || handlingEffective
     ? await supabase
         .from("claim_events")
-        .select("type, created_at, payload_json")
+        .select("claim_id, type, created_at, payload_json")
         .eq("claim_id", claim.id)
-        .in("type", ["submission_confirmed", "handling_changed", "insurer_redirected", EV_EMAIL_ANALYZED, EV_INSURER_NUDGED])
-    : { data: null };
+        .in("type", ["submission_confirmed", "handling_changed", "insurer_redirected", EV_EMAIL_ANALYZED, EV_INSURER_NUDGED, EV_ASSISTANT_ACTION])
+    : { data: null, error: null };
+  if (timelineEventsErr) {
+    console.error(
+      `claim events read failed (${timelineEventsErr.message}) — insurer reminder and 14-day overdue hidden.`,
+    );
+  }
   const timelineEvents = (timelineEventRows ?? []).filter(
-    (e) => e.type !== EV_EMAIL_ANALYZED && e.type !== EV_INSURER_NUDGED,
+    (e) => e.type !== EV_EMAIL_ANALYZED && e.type !== EV_INSURER_NUDGED && e.type !== EV_ASSISTANT_ACTION,
   ) as TimelineEvent[];
   // AI proposals on the emails still waiting for the clerk (spec 2026-12-02). Only
   // showable ones reach the UI; a proposal made from a status the claim has since
@@ -562,24 +571,12 @@ export default async function ClaimDetailPage({
   };
   // Compose (reply / new email): the addresses already on the claim — the same set the
   // send route enforces — and the files the clerk can attach (the server enforces the size budget).
-  const confirmedRecipients = timelineEventRows
-    ? [...timelineEventRows]
-        .filter((e) => e.type === "submission_confirmed")
-        .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))
-        .flatMap((e) => {
-          const rec = (e.payload_json as { recipient?: unknown } | null)?.recipient;
-          return typeof rec === "string" ? [rec] : [];
-        })
-    : [];
-  const composeRecipients = [...allowedRecipients(claimEmails, confirmedRecipients)];
+  const {
+    confirmed: confirmedRecipients,
+    allowed: composeRecipients,
+    defaultRecipient: composeDefaultRecipient,
+  } = claimRecipients(claimEmails, timelineEventRows ?? []);
   const claimInsurerAddresses = [...insurerAddresses(claimEmails, confirmedRecipients)];
-  const lastOutboundTo = claimEmails
-    .filter((e) => e.direction === "outbound" && e.to_addrs[0] && !e.delivery_failed)
-    .sort((a, b) => b.received_at.localeCompare(a.received_at))[0]?.to_addrs[0];
-  const composeDefaultRecipient = (() => {
-    const a = lastOutboundTo ?? confirmedRecipients[confirmedRecipients.length - 1];
-    return a ? addressOf(a).toLowerCase() : null;
-  })();
   const composeDocuments = (() => {
     const perType = new Map<string, number>();
     (rows ?? []).forEach((d) => perType.set(d.type as string, (perType.get(d.type as string) ?? 0) + 1));
@@ -603,42 +600,21 @@ export default async function ClaimDetailPage({
   );
   // A reminder to an insurer that has gone quiet (pilot: the clerk chases weekly).
   // Offered only where the business sends from the app; she reads it, edits it, sends it.
-  const nudge = (() => {
-    if (!emailFeature || !handlingEffective || composeRecipients.length === 0) return null;
-    const state = nudgeState({
-      status: handlingEffective,
-      closed: claim.status === "closed",
-      emails: claimEmails,
-      sentAt: sendCutoff(
-        (timelineEventRows ?? []).filter((e) => e.type === "submission_confirmed").map((e) => String(e.created_at)),
-        null,
-      ),
-      nudgedAts: (timelineEventRows ?? []).filter((e) => e.type === EV_INSURER_NUDGED).map((e) => String(e.created_at)),
-      now: new Date(now),
-    });
-    if (!state) return null;
-    // Into the insurer's own thread when it has written (its handler reads that one),
-    // else a new email under the claim's subject to the address the claim went to.
-    const lastInsurerMail = claimEmails
-      .filter((e) => e.direction === "inbound" && e.kind !== "business" && !isAutoEmail(e))
-      .sort((a, b) => b.received_at.localeCompare(a.received_at))[0];
-    return {
-      headline: nudgeHeadline(state),
-      body: nudgeBody({
+  const nudge = emailFeature
+    ? buildNudgeDraft({
+        claimId: claim.id,
+        claimType: claim.claim_type,
         status: handlingEffective,
-        state,
+        closed: claim.status === "closed",
+        checklistState,
+        statusChangedAt: handlingChangedAt,
+        emails: loadedEmails,
+        events: timelineEventsErr ? null : (timelineEventRows ?? []),
         insurerClaimNumber: (refRow?.insurer_claim_number as string | null | undefined) ?? null,
         businessName: agentRow?.name ?? null,
-      }),
-      replyTo: lastInsurerMail
-        ? {
-            emailId: lastInsurerMail.id,
-            to: replyRecipient(lastInsurerMail),
-            subject: replySubject(lastInsurerMail.subject ?? "", claim.id),
-          }
-        : null,
-    };
-  })();
+        now: new Date(now),
+      })
+    : null;
   const composeKnownDocIds = [...(rows ?? []).map((d) => d.id as string), ...(replacedRows ?? []).map((d) => d.id as string)];
   // The insurer the claim was sent to: the client's own on own_policy, the at-fault one otherwise.
   const sentToKey =
@@ -668,7 +644,8 @@ export default async function ClaimDetailPage({
   const queue = agentRow && claimOpen
     ? await loadQueue(agentRow.id, origin, null, { claimId: claim.id })
     : null;
-  const pendingSend = queue?.send.find((s) => s.claim_id === claim.id) ?? null;
+  // An imported claim's client was never asked through the app: no reminder to offer.
+  const pendingSend = imported ? null : (queue?.send.find((s) => s.claim_id === claim.id) ?? null);
   const { nextAction, badges } = deriveCockpit(
     {
       classificationNeedsAttention,
@@ -695,20 +672,18 @@ export default async function ClaimDetailPage({
         (summaryJson as { handling?: { docs_request?: { note?: string } } } | null)?.handling
           ?.docs_request?.note ?? null,
       ),
-      // Milestones are excluded: on the settlement track route_approved is a
-      // blocking milestone that can only be ticked AFTER the approval request
-      // goes out, so counting it would make the prepare action unreachable.
-      submissionReady:
-        !!submissionView && blockingMissing.filter((b) => b.kind !== "milestone").length === 0,
-      handlingOverdue:
-        tasks.some(
-          (t) =>
-            t.status !== "done" &&
-            t.key?.startsWith("follow_up") &&
-            t.due_at &&
-            new Date(t.due_at).getTime() <= now,
-        ) ||
-        (!!handlingChangedAt && now - new Date(handlingChangedAt).getTime() >= 14 * 86_400_000),
+      submissionReady: isReadyToSend({ claimType: claim.claim_type, handlingEffective, checklist: checklistItems }),
+      handlingOverdue: handlingOverdue({
+        tasks,
+        changedAt: handlingChangedAt,
+        contactAts: timelineEventsErr
+          ? null
+          : [
+              ...(timelineEventRows ?? []).filter((e) => e.type === EV_INSURER_NUDGED).map((e) => String(e.created_at)),
+              ...touchesFor((timelineEventRows ?? []).filter((e) => e.type === EV_ASSISTANT_ACTION), claim.id, "insurer"),
+            ],
+        now: new Date(now),
+      }),
     },
     new Date(now),
   );

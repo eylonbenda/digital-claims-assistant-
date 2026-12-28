@@ -18,11 +18,14 @@ export const EV_INSURER_NUDGED = "insurer_nudged";
 
 const DAY_MS = 86_400_000;
 
+// Built once: constructing a formatter costs far more than using it.
+const IL_DAY = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Jerusalem",
+});
+
 // dd/mm/yyyy of a timestamp, on the Israeli calendar (a late-evening send is that day, not UTC's).
-function ilDay(at: string): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Jerusalem",
-  }).formatToParts(new Date(at));
+export function ilDay(at: string): string {
+  const parts = IL_DAY.formatToParts(new Date(at));
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
   return `${get("day")}/${get("month")}/${get("year")}`;
 }
@@ -51,23 +54,20 @@ function fromInsurer(e: NudgeEmail): boolean {
   return e.direction === "inbound" && e.kind !== "business" && !isAutoEmail(e);
 }
 
-/**
- * Whether a reminder is due, and how firm it should be. Null when the next move is
- * not the insurer's (not sent, docs requested, rejected, closed …) or the insurer
- * has been heard from, or written to, within NUDGE_AFTER_DAYS.
- * `sentAt` = when the claim last went to this insurer (submission_confirmed).
- */
-export function nudgeState(input: {
+export type NudgeInput = {
   status: HandlingStatus | null;
   closed: boolean;
   emails: NudgeEmail[];
   sentAt: string | null;
   nudgedAts: string[];
+  /** Times the clerk dealt with the insurer outside the system (a phone call). */
+  touchedAts?: string[];
+  statusChangedAt?: string | null;
   now: Date;
-}): NudgeState | null {
-  const { status, now } = input;
-  if (!status || input.closed || !AWAITING_INSURER.has(status)) return null;
+};
 
+// The send date, the insurer's last word, and the latest contact of any kind.
+function signals(input: NudgeInput) {
   const outbound = input.emails.filter((e) => e.direction === "outbound" && !e.delivery_failed);
   const sentAt =
     input.sentAt ??
@@ -76,7 +76,32 @@ export function nudgeState(input: {
       null,
     );
   const lastInsurer = latest(input.emails.filter(fromInsurer).map((e) => e.received_at));
-  const lastContact = latest([sentAt, lastInsurer, ...outbound.map((e) => e.received_at)]);
+  const lastContact = latest([
+    sentAt,
+    lastInsurer,
+    ...outbound.map((e) => e.received_at),
+    ...(input.touchedAts ?? []),
+    input.statusChangedAt,
+  ]);
+  return { sentAt, lastInsurer, lastContact };
+}
+
+/** The last word either way, whatever the claim's status; null when there is none. */
+export function insurerLastContact(input: NudgeInput): string | null {
+  return signals(input).lastContact;
+}
+
+/**
+ * Whether a reminder is due, and how firm it should be. Null when the next move is
+ * not the insurer's (not sent, docs requested, rejected, closed …) or the insurer
+ * has been heard from, or dealt with, within NUDGE_AFTER_DAYS.
+ * `sentAt` = when the claim last went to this insurer (submission_confirmed).
+ */
+export function nudgeState(input: NudgeInput): NudgeState | null {
+  const { status, now } = input;
+  if (!status || input.closed || !AWAITING_INSURER.has(status)) return null;
+
+  const { sentAt, lastInsurer, lastContact } = signals(input);
   if (!lastContact) return null;
 
   const daysSilent = days(lastContact, now);

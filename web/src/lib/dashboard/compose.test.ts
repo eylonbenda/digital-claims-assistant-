@@ -30,10 +30,11 @@ function doItem(over: Partial<DoItem> = {}): DoItem {
   return {
     claim_id: "c1", client_name: "דנה כהן", title: "פתיחת תביעה מול מבטח הלקוח",
     due_at: daysFromNow(-3), overdue_days: 3, escalation: false,
+    task_id: "t1", task_key: "open_claim_with_insurer",
     ...over,
   };
 }
-const q = (send: SendItem[] = [], doToday: DoItem[] = []): OutboundQueue => ({ send, doToday });
+const q = (send: SendItem[] = [], doToday: DoItem[] = []): OutboundQueue => ({ send, doToday, waiting: [] });
 const briefWith = (items: Array<Partial<Brief["items"][number]> & { claim_id: string }>): Brief => ({
   brief_date: "2026-08-11", generated_at: NOW.toISOString(), ai: true,
   items: items.map((i) => ({
