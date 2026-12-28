@@ -23,6 +23,11 @@ describe("handlingOverdue", () => {
     expect(handlingOverdue({ ...i, contactAts: [daysAgo(3)], tasks: [{ key: "follow_up_insurer", status: "todo", due_at: daysAgo(1) }] })).toBe(true);
   });
 
+  test("unknown contacts (failed read) never make it overdue; a due task still does", () => {
+    expect(handlingOverdue({ ...i, contactAts: null })).toBe(false);
+    expect(handlingOverdue({ ...i, contactAts: null, tasks: [{ key: "follow_up_insurer", status: "todo", due_at: daysAgo(1) }] })).toBe(true);
+  });
+
   test("an old contact does not reset it; done and unrelated tasks do not count", () => {
     expect(handlingOverdue({ ...i, contactAts: [daysAgo(15)] })).toBe(true);
     const fresh = { ...i, changedAt: daysAgo(2) };

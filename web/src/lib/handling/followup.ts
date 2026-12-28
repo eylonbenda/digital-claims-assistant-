@@ -49,11 +49,14 @@ export function insurerOwesAnswer(
 
 const STALE_STATUS_MS = 14 * 86_400_000;
 
-/** A follow-up task is due, or 14 days passed with neither a status change nor contact. */
+/**
+ * A follow-up task is due, or 14 days passed with neither a status change nor contact.
+ * `contactAts` null = could not be read: silence is then not assumed.
+ */
 export function handlingOverdue(i: {
   tasks: { key: string | null; status: string; due_at: string | null }[];
   changedAt: string | null;
-  contactAts: string[];
+  contactAts: string[] | null;
   now: Date;
 }): boolean {
   const now = i.now.getTime();
@@ -61,7 +64,7 @@ export function handlingOverdue(i: {
     (t) => t.status !== "done" && t.key?.startsWith("follow_up") && t.due_at && Date.parse(t.due_at) <= now,
   );
   if (taskDue) return true;
-  if (!i.changedAt) return false;
+  if (!i.changedAt || !i.contactAts) return false;
   const last = Math.max(...[i.changedAt, ...i.contactAts].map((at) => Date.parse(at)));
   return now - last >= STALE_STATUS_MS;
 }

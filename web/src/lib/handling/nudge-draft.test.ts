@@ -71,6 +71,25 @@ describe("buildNudgeDraft", () => {
     expect(buildNudgeDraft({ ...base, events: [], statusChangedAt: daysAgo(20) })).toBeNull();
   });
 
+  test("with no default address, takes the first address on the claim", () => {
+    const draft = buildNudgeDraft({
+      ...base,
+      events: [event("submission_confirmed", daysAgo(20))],
+      emails: [mail(daysAgo(19), { from_addr: "Ack@Insurer.example", handled_as: "auto" })],
+    });
+    expect(draft).toMatchObject({ replyTo: null, recipient: "ack@insurer.example" });
+  });
+
+  test("null for a closed claim or one not sent", () => {
+    expect(buildNudgeDraft({ ...base, closed: true })).toBeNull();
+    expect(buildNudgeDraft({ ...base, status: null })).toBeNull();
+  });
+
+  test("null when the emails or the events could not be read", () => {
+    expect(buildNudgeDraft({ ...base, emails: null })).toBeNull();
+    expect(buildNudgeDraft({ ...base, events: null, statusChangedAt: daysAgo(20), emails: [mail(daysAgo(12), {})] })).toBeNull();
+  });
+
   test("null for a settlement claim whose route is approved", () => {
     const settlement = { ...base, claimType: "third_party_settlement" as const };
     expect(buildNudgeDraft(settlement)).not.toBeNull();

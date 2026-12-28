@@ -108,6 +108,12 @@ describe("nudgeBody", () => {
     expect(body).toContain("ביום 13/12/2026");
   });
 
+  test("an unknown send date is never claimed", () => {
+    const body = nudgeBody({ status: "sent", state: { ...state, sentAt: null, daysSinceSent: null }, insurerClaimNumber: null, businessName: null });
+    expect(body).not.toContain("ביום");
+    expect(body).not.toContain("חלפו");
+  });
+
   test("a later reminder says so", () => {
     const body = nudgeBody({ status: "sent", state: { ...state, nudgesSoFar: 1 }, insurerClaimNumber: null, businessName: null });
     expect(body).toContain("פנייה חוזרת");
