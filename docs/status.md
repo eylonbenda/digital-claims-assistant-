@@ -1,6 +1,6 @@
 # Status & Next Steps
 
-> **Session breadcrumb** — read this first when resuming. Last updated **2026-12-17**.
+> **Session breadcrumb** — read this first when resuming. Last updated **2026-12-28**.
 > Source of truth is still the individual docs; this is just "where we are + what's next" so a fresh session can pick up without a recap.
 
 ## How to resume
@@ -817,3 +817,10 @@ cd web ; npm run dev
 - Limits: milestone ticks before 2026-10-09 have no date, so older claims drop out of the time figures; `approval_requested` and `payment_received` are system milestones with no `milestone_ticked` row, so the report dates them from `submission_confirmed` / `handling_changed` instead.
 - Unit-tested (`monthly.test.ts`, `month.test.ts`). **Not rendered in a browser or run against a real database.**
 - Not built yet (spec): the monthly email with a one-page PDF to the owner, and version 2 (expected amount from the appraiser report, amount received).
+
+### Done since last sync (2026-12-28 — clerk's assistant, PR A: the rules)
+- **No migration, no new screen.** Spec and plan: PR #200. The rules that decide, per claim, whose move it is and why (`web/src/lib/assistant/`). The panel (PR B) and the reminder drawer (PR C) come next; don't switch a garage on before PR C.
+- **Changes for every business now:** the call request appears only after the last reminder's wait (2–4 days by rule), not right after the third reminder; claims added as "תיק קיים" get no client reminder; the insurer's 7 days also restart on a status change (so a claim imported as "approved, awaiting payment" gets its first reminder a week after import); no insurer reminder on a settlement claim still in `sent` once `route_approved` is ticked; no insurer reminder when the claim's emails or events failed to load.
+- Checked on dev against `main` with four throwaway claims (sent, imported, approved settlement, unsubmitted): only these differences showed.
+- Left for PR B: `handlingOverdue` still ignores ordinary emails and does not let a fresh contact cover `follow_up_approval`, so the claim page can ask for a status update while the worklist says "waiting".
+- Separate follow-up: the monthly report's reads log an error and show partial or no rows; they should say the data did not load.
