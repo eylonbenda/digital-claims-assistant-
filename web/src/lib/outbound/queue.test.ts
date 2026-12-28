@@ -222,6 +222,10 @@ describe("buildQueue — the wait comes before the phone call", () => {
     const q = build([claim()], tasks, old, [{ claim_id: "c1", at: daysAgo(1) }]);
     expect(q.send).toEqual([]);
     expect(q.doToday).toEqual([]);
+    expect(q.waiting).toEqual([
+      expect.objectContaining({ claim_id: "c1", since: daysAgo(1) }),
+      expect.objectContaining({ claim_id: "c1", since: daysAgo(1) }),
+    ]);
     const later = build([claim()], [task()], old, [{ claim_id: "c1", at: daysAgo(4) }]);
     expect(later.doToday[0].title).toContain("3 תזכורות");
   });
@@ -229,6 +233,18 @@ describe("buildQueue — the wait comes before the phone call", () => {
     const q = build([claim()], [task({ key: "get_tp_insurer" })], [ev({ created_at: NOW.toISOString() })]);
     expect(q.send).toEqual([]);
     expect(q.waiting).toEqual([{ claim_id: "c1", since: NOW.toISOString(), returns_at: "2026-08-11T00:00:00.000Z" }]);
+  });
+  // Both waits end at 09:00 today (NOW is 08:00), and another rule already used today's slot.
+  const endsToday = new Date(NOW.getTime() - 3 * DAY_MS + DAY_MS / 24).toISOString();
+  const otherToday = ev({ task_key: "get_tp_insurer", created_at: "2026-08-10T06:00:00Z" });
+  it("a reminder whose wait ends today comes back tomorrow when today's slot is used", () => {
+    const q = build([claim()], [task()], [ev({ created_at: endsToday }), otherToday]);
+    expect(q.waiting).toEqual([{ claim_id: "c1", since: endsToday, returns_at: "2026-08-11T00:00:00.000Z" }]);
+  });
+  it("a phone-call escalation is not slot-capped, so it comes back when its wait ends", () => {
+    const sends = [ev({ created_at: daysAgo(9) }), ev({ created_at: daysAgo(6) }), ev({ created_at: endsToday })];
+    const q = build([claim()], [task()], [...sends, otherToday]);
+    expect(q.waiting).toEqual([{ claim_id: "c1", since: endsToday, returns_at: "2026-08-10T09:00:00.000Z" }]);
   });
   it("carries the task on do-today rows that are not escalations", () => {
     const q = build(

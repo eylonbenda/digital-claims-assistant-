@@ -75,6 +75,16 @@ export function buildQueue(input: {
   const doToday: DoItem[] = [];
   const waiting: QueueWait[] = [];
 
+  // UTC calendar day — same deliberate convention as briefDate() in brief.ts,
+  // so "today" means the same thing across the brief and the queue.
+  const today = now.toISOString().slice(0, 10);
+  const usedToday = new Map<string, string[]>(); // claim → today's event times
+  for (const e of events) {
+    if (e.created_at.slice(0, 10) !== today) continue;
+    usedToday.set(e.claim_id, [...(usedToday.get(e.claim_id) ?? []), e.created_at]);
+  }
+  const tomorrow = new Date(Date.parse(today) + DAY_MS).toISOString();
+
   for (const t of due) {
     const c = claimById.get(t.claim_id)!;
     const rule = t.key ? SEND_RULES[t.key] : undefined;
@@ -113,19 +123,23 @@ export function buildQueue(input: {
       ...(pair[0] ? [pair[0].created_at] : []),
       ...touches.filter((x) => x.claim_id === c.claim_id).map((x) => x.at),
     ]);
-    if (lastTouch) {
-      const returnsAt = Date.parse(lastTouch) + rule.cooldownDays * DAY_MS;
-      if (now.getTime() < returnsAt) {
-        waiting.push({ claim_id: c.claim_id, since: lastTouch, returns_at: new Date(returnsAt).toISOString() });
-        continue;
-      }
-    }
-
     // Give-up: N sends with no document arriving since → phone-call escalation.
     const sentSinceUpload = pair.filter(
       (e) => e.kind === "sent" &&
         (!c.last_doc_uploaded_at || e.created_at > c.last_doc_uploaded_at),
     ).length;
+
+    if (lastTouch) {
+      let returnsAt = Date.parse(lastTouch) + rule.cooldownDays * DAY_MS;
+      if (now.getTime() < returnsAt) {
+        // A reminder is also held by today's slot; a phone-call escalation is not.
+        if (sentSinceUpload < MAX_SENDS_BEFORE_CALL && usedToday.has(c.claim_id))
+          returnsAt = Math.max(returnsAt, Date.parse(tomorrow));
+        waiting.push({ claim_id: c.claim_id, since: lastTouch, returns_at: new Date(returnsAt).toISOString() });
+        continue;
+      }
+    }
+
     if (sentSinceUpload >= MAX_SENDS_BEFORE_CALL) {
       doToday.push({
         claim_id: c.claim_id, client_name: c.client_name,
@@ -153,15 +167,6 @@ export function buildQueue(input: {
   // A claim whose slot was used today (any key, sent or skipped) proposes
   // nothing more; among fresh candidates the most overdue wins, ties broken
   // by RULE_PRIORITY.
-  // UTC calendar day — same deliberate convention as briefDate() in brief.ts,
-  // so "today" means the same thing across the brief and the queue.
-  const today = now.toISOString().slice(0, 10);
-  const usedToday = new Map<string, string[]>(); // claim → today's event times
-  for (const e of events) {
-    if (e.created_at.slice(0, 10) !== today) continue;
-    usedToday.set(e.claim_id, [...(usedToday.get(e.claim_id) ?? []), e.created_at]);
-  }
-  const tomorrow = new Date(Date.parse(today) + DAY_MS).toISOString();
   const bestPerClaim = new Map<string, SendItem>();
   for (const item of send) {
     const used = usedToday.get(item.claim_id);

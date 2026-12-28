@@ -33,17 +33,19 @@ export async function loadQueue(
     const svc = createServiceClient();
     const now = new Date();
 
-    let claimsQuery = svc
-      .from("claims")
-      .select(
-        "id, client_name, client_phone, access_token, claim_type, created_at, checklist_state, summary_json, theft, lien, business_use, policy_activated, garage_network_rider",
-      )
-      .eq("agent_id", agentId)
-      .not("status", "in", "(closed,abandoned)");
-    if (opts?.claimId) claimsQuery = claimsQuery.eq("id", opts.claimId);
-    const { data: claims, error: claimsErr } = await claimsQuery;
-    if (claimsErr) throw claimsErr;
-    if (!claims || claims.length === 0) return { send: [], doToday: [], waiting: [] };
+    const claims = await readAll((from, to) => {
+      // Built per page: a PostgREST builder accumulates its order clauses.
+      let query = svc
+        .from("claims")
+        .select(
+          "id, client_name, client_phone, access_token, claim_type, created_at, checklist_state, summary_json, theft, lien, business_use, policy_activated, garage_network_rider",
+        )
+        .eq("agent_id", agentId)
+        .not("status", "in", "(closed,abandoned)");
+      if (opts?.claimId) query = query.eq("id", opts.claimId);
+      return query.order("id").range(from, to);
+    });
+    if (claims.length === 0) return { send: [], doToday: [], waiting: [] };
     const ids = claims.map((c) => c.id);
 
     const since = new Date(now.getTime() - EVENTS_WINDOW_DAYS * DAY_MS).toISOString();
