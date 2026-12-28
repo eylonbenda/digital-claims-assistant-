@@ -18,11 +18,14 @@ export const EV_INSURER_NUDGED = "insurer_nudged";
 
 const DAY_MS = 86_400_000;
 
+// Built once: constructing a formatter costs far more than using it.
+const IL_DAY = new Intl.DateTimeFormat("en-GB", {
+  day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Jerusalem",
+});
+
 // dd/mm/yyyy of a timestamp, on the Israeli calendar (a late-evening send is that day, not UTC's).
 export function ilDay(at: string): string {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit", month: "2-digit", year: "numeric", timeZone: "Asia/Jerusalem",
-  }).formatToParts(new Date(at));
+  const parts = IL_DAY.formatToParts(new Date(at));
   const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
   return `${get("day")}/${get("month")}/${get("year")}`;
 }

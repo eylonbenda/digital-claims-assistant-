@@ -50,8 +50,10 @@ export const ROW_COPY = {
     line: title,
     why: `המשימה הייתה אמורה להסתיים ב-${ilDay(dueAt)}.`,
   }),
-  no_update: (days: number) => ({
+  no_update: (days: number, answerOwed: boolean) => ({
     line: `אין תזוזה בתיק כבר ${daysHe(days)}`,
-    why: "אף אחד לא חייב לנו תשובה, ולכן כדאי לבדוק מה הלאה.",
+    why: answerOwed
+      ? "לא היה שום עדכון בתיק, ולכן כדאי לבדוק מה קורה איתו."
+      : "אף אחד לא חייב לנו תשובה, ולכן כדאי לבדוק מה הלאה.",
   }),
 } satisfies Record<WorkKind, (...args: never[]) => RowCopy>;

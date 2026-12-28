@@ -178,6 +178,20 @@ describe("workItem: waits", () => {
       state: "waiting", party: "appraiser", since: d(1), returnsAt: d(-3),
     }));
 
+  it("the appraiser's wait covers the report docs the queue handed to the clerk", () => {
+    const key = "collect_private_report_docs";
+    const over = {
+      claimType: "third_party_report", tasks: [task(key, d(2))],
+      doToday: [{ ...DO_CALL, escalation: false, task_key: key }],
+    } as const;
+    const f = { ...over, tasks: [...over.tasks], doToday: [...over.doToday] };
+    expect(item({ ...f, appraiser: { linkAt: d(5) } })).toMatchObject({ kind: "appraiser_silent" });
+    expect(item({ ...f, appraiser: { linkAt: d(5) }, appraiserTouches: [d(0)] })).toEqual({
+      state: "waiting", party: "appraiser", since: d(0), returnsAt: d(-4),
+    });
+    expect(item(f)).toMatchObject({ kind: "task" });
+  });
+
   it("chase_appraiser with no active link is a task", () =>
     expect(item({ tasks: [task("chase_appraiser", d(2))] })).toMatchObject({ kind: "task" }));
 
@@ -224,6 +238,15 @@ describe("workItem: waits", () => {
   it("a client who never submitted is the one we wait for", () =>
     expect(item({ submittedAt: null })).toMatchObject({ state: "waiting", party: "client", since: d(3) }));
 
+  it("no_update does not say nobody owes an answer when someone does", () => {
+    const why = "לא היה שום עדכון בתיק, ולכן כדאי לבדוק מה קורה איתו.";
+    expect(item({ activityAt: d(20), handling: "sent" })).toMatchObject({ kind: "no_update", why });
+    expect(item({ activityAt: d(20), submittedAt: null })).toMatchObject({ kind: "no_update", why });
+    expect(item({ activityAt: d(20), submittedAt: null, imported: true })).toMatchObject({
+      kind: "no_update", why: "אף אחד לא חייב לנו תשובה, ולכן כדאי לבדוק מה הלאה.",
+    });
+  });
+
   it("the latest of several client waits is the last contact, the earliest the return", () =>
     expect(item({ queueWaits: [wait(d(2), d(-2)), wait(d(1), d(-3))] })).toMatchObject({ since: d(1), returnsAt: d(-2) }));
 });
@@ -237,6 +260,8 @@ describe("workItem: imported claims", () => {
     });
     expect(r).toEqual({ state: "waiting", party: "insurer", since: d(2), returnsAt: d(-5) });
   });
+  it("never submitted: we are not waiting for a client nobody asked", () =>
+    expect(item({ imported: true, submittedAt: null })).toMatchObject({ state: "waiting", party: "us" }));
   it("their other tasks still show", () =>
     expect(item({ imported: true, handling: "legal", tasks: [task("follow_up_insurer", d(1))] })).toMatchObject({ kind: "task" }));
 });
@@ -247,37 +272,55 @@ describe("workItem: none", () => {
 });
 
 it("no open claim is ever forgotten", () => {
+  const REPORT_DOCS = "collect_private_report_docs";
   const tasks = [
     null,
-    ...["follow_up_insurer", "chase_missing_docs", "chase_appraiser"].flatMap((key) =>
+    ...["follow_up_insurer", "chase_missing_docs", "chase_appraiser", REPORT_DOCS].flatMap((key) =>
       ["todo", "in_progress", "blocked"].map((status) => task(key, d(1), status))),
   ];
+  const appraisers = [
+    { appraiser: null, appraiserTouches: [] },
+    { appraiser: { linkAt: d(9) }, appraiserTouches: [d(1)] }, // running
+    { appraiser: { linkAt: d(9) }, appraiserTouches: [d(5)] }, // lapsed
+  ];
+  // One value on each side of every boundary; more would only repeat the same branches.
+  // A contact 7 days old with no nudge is contradictory on purpose.
+  const d6 = d(6);
+  const contacts = [null, d6, d(7)];
+  const ages = [d(13), d(14)];
+  const submits = [null, d(2)];
+  const handed = [{ ...DO_CALL, escalation: false, task_key: REPORT_DOCS }];
+
   // Collected and asserted once: an expect per case makes this grid slow.
   const wrong: unknown[] = [];
   for (const claimType of ["own_policy", "third_party_report", "third_party_settlement", "unknown"] as const)
     for (const handling of [null, ...HANDLING_STATUSES])
-      for (const submittedAt of [null, d(2), d(60)])
-        // 7 and 30 with no nudge are contradictory on purpose.
-        for (const insurerLastContact of [null, d(1), d(6), d(7), d(30)])
+      for (const submittedAt of submits)
+        for (const insurerLastContact of contacts)
           for (const route_approved of claimType === "third_party_settlement" ? [false, true] : [false])
-            for (const t of tasks)
-              for (const age of [0, 13, 14, 400]) {
-                const over = {
-                  claimType, handling, submittedAt, insurerLastContact, activityAt: d(age),
-                  checklistState: { route_approved }, tasks: t ? [t] : [],
-                };
-                const r = item(over);
-                const ok =
-                  handling === "paid" ? r.state === "none"
-                  : r.state === "waiting"
-                    ? Date.parse(r.returnsAt) > NOW.getTime() &&
-                      // An overdue task is hidden only by the insurer's wait, and only while it runs.
-                      (!t || t.status === "blocked" ||
-                        (t.key === "follow_up_insurer" && [d(1), d(6)].includes(insurerLastContact ?? "")))
-                    : r.state === "act";
-                if (!ok) wrong.push({ over, r });
-              }
-  expect(wrong).toEqual([]);
+            for (const a of appraisers)
+              for (const imported of [false, true])
+                for (const t of tasks)
+                  for (const activityAt of ages) {
+                    const isHanded = t?.key === REPORT_DOCS && t.status === "todo";
+                    const over = {
+                      claimType, handling, submittedAt, insurerLastContact, activityAt, imported, ...a,
+                      checklistState: { route_approved }, tasks: t ? [t] : [], doToday: isHanded ? handed : [],
+                    };
+                    const r = item(over);
+                    // An overdue task is hidden only by a wait that covers it and is still running.
+                    const mayHide =
+                      !t || t.status === "blocked" ||
+                      (t.key === "follow_up_insurer" && insurerLastContact === d6) ||
+                      ((t.key === "chase_appraiser" || isHanded) && a === appraisers[1]) ||
+                      (imported && (t.key === "chase_missing_docs" || t.key === REPORT_DOCS));
+                    const ok =
+                      handling === "paid" ? r.state === "none"
+                      : r.state === "waiting" ? Date.parse(r.returnsAt) > NOW.getTime() && mayHide
+                      : r.state === "act";
+                    if (!ok) wrong.push({ over, r });
+                  }
+  expect(wrong.slice(0, 5)).toEqual([]);
 });
 
 describe("sortRows", () => {

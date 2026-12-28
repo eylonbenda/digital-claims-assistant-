@@ -56,6 +56,9 @@ type Task = ClaimFacts["tasks"][number];
 
 const INSURER_TASKS = new Set(["follow_up_insurer", "follow_up_tp_insurer", "follow_up_approval"]);
 const APPRAISER_TASK = "chase_appraiser";
+// On third_party_report the appraiser's report is chased by this client rule, which the
+// queue hands to the clerk when nothing is left to ask the client for.
+const REPORT_DOCS_TASK = "collect_private_report_docs";
 
 const latest = (first: string, ...rest: string[]) =>
   rest.reduce((a, b) => (Date.parse(b) > Date.parse(a) ? b : a), first);
@@ -92,9 +95,11 @@ export function workItem(facts: ClaimFacts, now: Date): WorkItem {
   // A task never brings back a claim that is inside a wait. Only a wait still
   // running covers it: once lapsed, hiding the task would hide the claim.
   const handedToClerk = new Set(f.doToday.filter((i) => !i.escalation).map((i) => i.task_key));
+  const chasesAppraiser = (key: string) =>
+    key === APPRAISER_TASK || (key === REPORT_DOCS_TASK && handedToClerk.has(key));
   const coveredByOther = (t: Task) =>
     t.key !== null &&
-    ((INSURER_TASKS.has(t.key) && running(insurerEnds)) || (t.key === APPRAISER_TASK && running(appraiserEnds)));
+    ((INSURER_TASKS.has(t.key) && running(insurerEnds)) || (chasesAppraiser(t.key) && running(appraiserEnds)));
   // The queue looks only at "todo" tasks, so it holds back no other.
   const coveredByClient = (t: Task) =>
     isClientTask(t.key) && t.status === "todo" && !handedToClerk.has(t.key) && clientEnds.some(running);
@@ -150,8 +155,9 @@ export function workItem(facts: ClaimFacts, now: Date): WorkItem {
     if (found) return found;
   }
 
+  const waitFor = waitingFor(f, owed, appraiserAt);
   const waiting = (returnsAt: number): WorkItem => ({
-    state: "waiting", ...waitingFor(f, owed, appraiserAt), returnsAt: new Date(returnsAt).toISOString(),
+    state: "waiting", ...waitFor, returnsAt: new Date(returnsAt).toISOString(),
   });
   const returns = [insurerEnds, appraiserEnds, ...clientEnds, ...dated.map((t) => Date.parse(t.due_at))].filter(running);
   if (returns.length > 0) return waiting(Math.min(...returns));
@@ -159,7 +165,8 @@ export function workItem(facts: ClaimFacts, now: Date): WorkItem {
   const base = latest(f.activityAt, ...f.touches);
   const quietEnds = addDays(base, NO_UPDATE_DAYS);
   if (running(quietEnds)) return waiting(quietEnds);
-  return row("no_update", ROW_COPY.no_update(Math.floor((nowMs - Date.parse(base)) / DAY_MS)), base);
+  const quietDays = Math.floor((nowMs - Date.parse(base)) / DAY_MS);
+  return row("no_update", ROW_COPY.no_update(quietDays, waitFor.party !== "us"), base);
 }
 
 // Who owes the next answer, and when they were last in contact.
@@ -167,7 +174,8 @@ function waitingFor(f: ClaimFacts, owed: boolean, appraiserAt: string | null): {
   if (owed) return { party: "insurer", since: f.insurerLastContact ?? f.activityAt };
   const [first, ...rest] = f.queueWaits.map((w) => w.since);
   if (first) return { party: "client", since: latest(first, ...rest) };
-  if (!f.submittedAt && !f.handling) return { party: "client", since: f.activityAt };
+  // An imported claim's client was never asked for anything.
+  if (!f.submittedAt && !f.handling && !f.imported) return { party: "client", since: f.activityAt };
   if (appraiserAt) return { party: "appraiser", since: appraiserAt };
   return { party: "us", since: f.activityAt };
 }
